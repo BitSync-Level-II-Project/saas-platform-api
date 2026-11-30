@@ -8,6 +8,7 @@ import { TasksModule } from './tasks/tasks.module.js';
 import { TemplatesModule } from './templates/templates.module.js';
 import { WarehousesModule } from './warehouses/warehouses.module.js';
 import { AlertsModule } from './alerts/alerts.module.js';
+import { SubmissionsModule } from './submissions/submissions.module.js';
 
 @Module({
   imports: [
@@ -20,6 +21,7 @@ import { AlertsModule } from './alerts/alerts.module.js';
     WarehousesModule,
     AlertsModule,
     LocationsModule,
+    SubmissionsModule,
   ],
   controllers: [AppController],
   providers: [AppService],
