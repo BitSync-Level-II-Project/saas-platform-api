@@ -7,6 +7,7 @@ import { PrismaModule } from './prisma/prisma.module.js';
 import { TasksModule } from './tasks/tasks.module.js';
 import { TemplatesModule } from './templates/templates.module.js';
 import { WarehousesModule } from './warehouses/warehouses.module.js';
+import { AlertsModule } from './alerts/alerts.module.js';
 
 @Module({
   imports: [
@@ -17,6 +18,7 @@ import { WarehousesModule } from './warehouses/warehouses.module.js';
     TasksModule,
     TemplatesModule,
     WarehousesModule,
+    AlertsModule,
     LocationsModule,
   ],
   controllers: [AppController],
