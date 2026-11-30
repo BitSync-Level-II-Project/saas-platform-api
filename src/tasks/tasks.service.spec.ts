@@ -132,6 +132,38 @@ describe('TasksService', () => {
     });
   });
 
+  describe('findAll task-code search', () => {
+    const orFilterFor = async (search: string) => {
+      prisma.task.count.mockResolvedValue(0);
+      prisma.task.findMany.mockResolvedValue([]);
+
+      await service.findAll({ page: 1, limit: 10, search });
+
+      return prisma.task.count.mock.calls[0][0].where.OR as Array<Record<string, unknown>>;
+    };
+
+    it('adds the numeric code filter for a normal task code', async () => {
+      expect(await orFilterFor('TSK-1042')).toContainEqual({ number: 42 });
+    });
+
+    it('accepts the largest code that fits the INTEGER column', async () => {
+      expect(await orFilterFor('TSK-2147484647')).toContainEqual({ number: 2147483647 });
+    });
+
+    it('falls back to text search when the code is above the INTEGER range', async () => {
+      const or = await orFilterFor('TSK-2147484648');
+
+      expect(or.some((condition) => 'number' in condition)).toBe(false);
+      expect(or.some((condition) => 'title' in condition)).toBe(true);
+    });
+
+    it('falls back to text search for an extremely long number', async () => {
+      const or = await orFilterFor('9'.repeat(400));
+
+      expect(or.some((condition) => 'number' in condition)).toBe(false);
+    });
+  });
+
   it('throws NotFoundException for a missing task', async () => {
     prisma.task.findFirst.mockResolvedValue(null);
 

@@ -2,10 +2,10 @@ import { Transform } from 'class-transformer';
 import {
   IsNotEmpty,
   IsString,
-  Matches,
   MaxLength,
   ValidateIf,
 } from 'class-validator';
+import { IsCalendarDate } from './is-calendar-date.js';
 
 const trim = ({ value }: { value: unknown }) =>
   typeof value === 'string' ? value.trim() : value;
@@ -27,8 +27,9 @@ export class UpdateTaskDto {
   @MaxLength(100)
   supervisorId?: string;
 
+  // A real calendar date in YYYY-MM-DD format
   @ValidateIf((_, value) => value !== undefined)
-  @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'dueDate must be in YYYY-MM-DD format' })
+  @IsCalendarDate()
   dueDate?: string;
 
   @ValidateIf((_, value) => value !== undefined)

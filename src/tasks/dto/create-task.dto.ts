@@ -4,9 +4,9 @@ import {
   IsOptional,
   IsString,
   IsUUID,
-  Matches,
   MaxLength,
 } from 'class-validator';
+import { IsCalendarDate } from './is-calendar-date.js';
 
 const trim = ({ value }: { value: unknown }) =>
   typeof value === 'string' ? value.trim() : value;
@@ -41,7 +41,8 @@ export class CreateTaskDto {
   @MaxLength(100)
   supervisorId!: string;
 
-  @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'dueDate must be in YYYY-MM-DD format' })
+  // A real calendar date in YYYY-MM-DD format
+  @IsCalendarDate()
   dueDate!: string;
 
   @IsOptional()

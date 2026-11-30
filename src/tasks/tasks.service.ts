@@ -28,6 +28,9 @@ const ASSIGNEE_LABEL = {
   STATIONED_PHONE: 'Stationed phone',
 } as const;
 
+// Task.number is a PostgreSQL INTEGER, so it cannot be larger than this.
+const MAX_TASK_NUMBER = 2_147_483_647;
+
 // Single source of truth for the review workflow.
 // Worker submits -> In review. Approve -> Complete. Reject -> In progress.
 // A new attempt after a reject is SUBMITTED again (In progress -> In review).
@@ -151,9 +154,18 @@ export class TasksService {
     const context = this.getDevelopmentContext();
     const { page, limit, search, status } = query;
 
-    // "TSK-1042" or "1042" style search matches the task code
+    // "TSK-1042" or "1042" style search matches the task code. The number is
+    // only used when it fits the INTEGER column; otherwise the search falls
+    // back to normal text matching.
     const codeMatch = search?.match(/^(?:tsk-?)?(\d{4,})$/i);
-    const codeNumber = codeMatch ? Number(codeMatch[1]) - 1000 : undefined;
+    const parsedNumber = codeMatch ? Number(codeMatch[1]) - 1000 : undefined;
+    const codeNumber =
+      parsedNumber !== undefined &&
+      Number.isInteger(parsedNumber) &&
+      parsedNumber > 0 &&
+      parsedNumber <= MAX_TASK_NUMBER
+        ? parsedNumber
+        : undefined;
 
     const where = {
       organizationId: context.organizationId,
@@ -170,9 +182,7 @@ export class TasksService {
                   name: { contains: search, mode: 'insensitive' as const },
                 },
               },
-              ...(codeNumber !== undefined && codeNumber > 0
-                ? [{ number: codeNumber }]
-                : []),
+              ...(codeNumber !== undefined ? [{ number: codeNumber }] : []),
             ],
           }
         : {}),
