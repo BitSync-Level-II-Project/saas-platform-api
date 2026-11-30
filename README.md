@@ -1,4 +1,4 @@
-﻿# SiteTrace Backend — Module 5: Events, Alerts, Notifications & Audit Trails
+# SiteTrace Backend — Module 5: Events, Alerts, Notifications & Audit Trails
 
 **Author:** Member 05 — Nelithma (Index: 245057J)  
 **Team:** BitSync (ITM 01) — IS 2901 Software Development Project  
@@ -71,6 +71,16 @@ DEV_USER_ID=u-manager
 ```
 
 The default dashboard user is `u-manager`. High and critical rules notify this user and `u-supervisor` by default. Use the `x-user-id: u-supervisor` request header to inspect the supervisor inbox locally. The alerts routes require development mode and `ENABLE_ALERTS_DEV_API=true`.
+
+### Shared Supabase development
+
+Get the PostgreSQL session pooler URI (port 5432) from the team's Supabase project. Download the project root certificate from Database Settings. Set DATABASE_URL in the API's ignored .env using the commented example in .env.example. Percent-encode the password and the absolute certificate path separately. In PowerShell, [Uri]::EscapeDataString() can encode each value. The API and Prisma CLI use the same environment setting.
+
+Enable the alerts, warehouse, template and task development flags in .env.example and use the team's organization and user IDs. With DEV_USER_ID=local-demo-manager, manager alert notifications addressed to u-manager can be read using the x-user-id: u-manager request header.
+
+Start the API with npm run start:dev. In the dashboard's .env.local, set VITE_USE_MOCK=false and VITE_API_URL=http://127.0.0.1:3000/api/v1, then start Vite on http://localhost:5173. A successful GET /api/v1/automation-rules verifies a database-backed API read. Saving a rule in the live dashboard writes to the configured database.
+
+TypeScript edits reload the local development server. Database schema changes use tracked Prisma migrations. Check npx prisma migrate status and coordinate npx prisma migrate deploy for the shared database. Run end-to-end tests against a separate test database.
 
 ### 3.2 Install Dependencies & Apply Migrations
 ```bash
