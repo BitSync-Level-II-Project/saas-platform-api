@@ -73,6 +73,7 @@ describe('TasksService', () => {
         updateMany: vi.fn(),
       },
       templateVersion: { findFirst: vi.fn() },
+      $transaction: vi.fn((callback: (tx: unknown) => unknown) => callback(prisma)),
     };
 
     service = new TasksService(
@@ -138,30 +139,66 @@ describe('TasksService', () => {
   });
 
   describe('assignment', () => {
-    it('assigns a worker by ID', async () => {
-      prisma.task.findFirst.mockResolvedValue(record);
-      prisma.task.update.mockResolvedValue({
-        ...record,
-        assigneeType: 'WORKER',
-        assigneeId: 'worker-1',
-      });
+    const assigned = { ...record, assigneeType: 'WORKER', assigneeId: 'worker-1' };
+
+    it('assigns a worker by ID only while the task is Assigned or In progress', async () => {
+      prisma.task.updateMany.mockResolvedValue({ count: 1 });
+      prisma.task.findFirst.mockResolvedValue(assigned);
 
       const result = await service.assign(record.id, {
         assigneeType: 'WORKER',
-        assigneeId: 'worker-1',
+        assigneeId: ' worker-1 ',
       });
 
+      expect(prisma.task.updateMany).toHaveBeenCalledWith({
+        where: expect.objectContaining({
+          id: record.id,
+          organizationId: 'local-demo-org',
+          archivedAt: null,
+          status: { in: ['ASSIGNED', 'IN_PROGRESS'] },
+        }),
+        data: { assigneeType: 'WORKER', assigneeId: 'worker-1' },
+      });
       expect(result.assigneeType).toBe('Worker');
       expect(result.assigneeId).toBe('worker-1');
     });
 
-    it('does not allow changing the assignee while the task is In review', async () => {
-      prisma.task.findFirst.mockResolvedValue({ ...record, status: 'IN_REVIEW' });
+    it('unassigns a task', async () => {
+      prisma.task.updateMany.mockResolvedValue({ count: 1 });
+      prisma.task.findFirst.mockResolvedValue(record);
+
+      const result = await service.unassign(record.id);
+
+      expect(prisma.task.updateMany).toHaveBeenCalledWith({
+        where: expect.objectContaining({
+          status: { in: ['ASSIGNED', 'IN_PROGRESS'] },
+        }),
+        data: { assigneeType: null, assigneeId: null },
+      });
+      expect(result.assigneeId).toBeNull();
+    });
+
+    it.each(['IN_REVIEW', 'COMPLETE'])(
+      'rejects reassign and unassign with 409 when the task is %s',
+      async (status) => {
+        prisma.task.updateMany.mockResolvedValue({ count: 0 });
+        prisma.task.findFirst.mockResolvedValue({ ...assigned, status });
+
+        await expect(
+          service.assign(record.id, { assigneeType: 'WORKER', assigneeId: 'worker-2' }),
+        ).rejects.toThrow(ConflictException);
+        await expect(service.unassign(record.id)).rejects.toThrow(ConflictException);
+      },
+    );
+
+    it('returns 404 when the task is missing, archived or in another organization', async () => {
+      prisma.task.updateMany.mockResolvedValue({ count: 0 });
+      prisma.task.findFirst.mockResolvedValue(null);
 
       await expect(
-        service.assign(record.id, { assigneeType: 'WORKER', assigneeId: 'worker-2' }),
-      ).rejects.toThrow(ConflictException);
-      expect(prisma.task.update).not.toHaveBeenCalled();
+        service.assign(record.id, { assigneeType: 'WORKER', assigneeId: 'worker-1' }),
+      ).rejects.toThrow(NotFoundException);
+      await expect(service.unassign(record.id)).rejects.toThrow(NotFoundException);
     });
   });
 

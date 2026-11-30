@@ -122,14 +122,6 @@ export class TasksService {
     }
   }
 
-  private assertAssigneeEditable(task: { status: TaskStatus }) {
-    if (task.status === 'IN_REVIEW' || task.status === 'COMPLETE') {
-      throw new ConflictException(
-        'The assignee cannot be changed while the task is In review or Complete.',
-      );
-    }
-  }
-
   // 1. Create a task
   async create(dto: CreateTaskDto) {
     const context = this.getDevelopmentContext();
@@ -238,35 +230,53 @@ export class TasksService {
   }
 
   // 5. Assign a worker or stationed phone
-  async assign(id: string, dto: AssignTaskDto) {
-    const context = this.getDevelopmentContext();
-    this.assertAssigneeEditable(await this.getRecord(id, context.organizationId));
+  // The status check is part of the UPDATE itself, so a task that moved to
+  // In review or Complete (for example a submit that committed first) is never
+  // changed from a stale read.
+  private async changeAssignment(
+    id: string,
+    organizationId: string,
+    data: Pick<Prisma.TaskUpdateManyMutationInput, 'assigneeType' | 'assigneeId'>,
+  ) {
+    const where = { id, organizationId, archivedAt: null };
 
-    const task = await this.prisma.task.update({
-      where: {
-        id_organizationId: { id, organizationId: context.organizationId },
-      },
-      data: { assigneeType: dto.assigneeType, assigneeId: dto.assigneeId.trim() },
-      include: TASK_INCLUDE,
+    return this.prisma.$transaction(async (tx) => {
+      const { count } = await tx.task.updateMany({
+        where: { ...where, status: { in: ['ASSIGNED', 'IN_PROGRESS'] } },
+        data,
+      });
+
+      const task = await tx.task.findFirst({ where, include: TASK_INCLUDE });
+
+      if (!task) {
+        throw new NotFoundException('Task not found.');
+      }
+
+      if (count === 0) {
+        throw new ConflictException('Task assignment is locked.');
+      }
+
+      return this.toResponse(task);
     });
+  }
 
-    return this.toResponse(task);
+  async assign(id: string, dto: AssignTaskDto) {
+    const { organizationId } = this.getDevelopmentContext();
+
+    return this.changeAssignment(id, organizationId, {
+      assigneeType: dto.assigneeType,
+      assigneeId: dto.assigneeId.trim(),
+    });
   }
 
   // 6. Unassign
   async unassign(id: string) {
-    const context = this.getDevelopmentContext();
-    this.assertAssigneeEditable(await this.getRecord(id, context.organizationId));
+    const { organizationId } = this.getDevelopmentContext();
 
-    const task = await this.prisma.task.update({
-      where: {
-        id_organizationId: { id, organizationId: context.organizationId },
-      },
-      data: { assigneeType: null, assigneeId: null },
-      include: TASK_INCLUDE,
+    return this.changeAssignment(id, organizationId, {
+      assigneeType: null,
+      assigneeId: null,
     });
-
-    return this.toResponse(task);
   }
 
   // 7. Archive (soft delete, so history is kept)
