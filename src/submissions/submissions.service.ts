@@ -4,14 +4,16 @@ import {
   Injectable,
   InternalServerErrorException,
   NotFoundException,
-  ServiceUnavailableException,
 } from '@nestjs/common';
 import { plainToInstance } from 'class-transformer';
 import { isUUID, validateSync } from 'class-validator';
 
 import { PrismaService } from '../prisma/prisma.service.js';
 import { TasksService } from '../tasks/tasks.service.js';
-import { TemplateFieldDto } from '../templates/dto/template-field.dto.js';
+import {
+  TemplateFieldDto,
+  TemplateFieldType,
+} from '../templates/dto/template-field.dto.js';
 import { TemplatesService } from '../templates/templates.service.js';
 import type { CreateSubmissionDto } from './dto/create-submission.dto.js';
 import { isMatchingAttemptRetry } from './is-matching-attempt-retry.js';
@@ -37,7 +39,7 @@ function versionMismatch() {
 }
 
 function readPublishedFields(raw: unknown): TemplateFieldDto[] {
-  if (!Array.isArray(raw)) {
+  if (!Array.isArray(raw) || raw.length === 0) {
     throw new InternalServerErrorException('Invalid published form.');
   }
 
@@ -158,26 +160,21 @@ export class SubmissionsService {
           });
         }
 
-        const evidencePolicy =
-          'evidencePolicy' in task ? task.evidencePolicy : undefined;
-        if (evidencePolicy === 'required') {
+        const form = await this.templates.findPublishedVersionForTask(
+          { organizationId, templateVersionId: task.templateVersionId },
+          tx,
+        );
+        const fields = readPublishedFields(form.fields);
+        if (
+          fields.some(
+            (field) => field.type === TemplateFieldType.Photo && field.required,
+          )
+        ) {
           throw new ConflictException({
             code: 'PHOTO_REQUIRED',
             message: 'This task requires a photo before it can be submitted.',
           });
         }
-        if (evidencePolicy !== 'optional') {
-          throw new ServiceUnavailableException({
-            code: 'EVIDENCE_POLICY_UNAVAILABLE',
-            message: 'The evidence requirement could not be verified.',
-          });
-        }
-
-        const form = await this.templates.findPublishedVersionForTask(
-          { organizationId, templateVersionId },
-          tx,
-        );
-        const fields = readPublishedFields(form.fields);
 
         try {
           validateSubmissionAnswers(fields, dto.answers);

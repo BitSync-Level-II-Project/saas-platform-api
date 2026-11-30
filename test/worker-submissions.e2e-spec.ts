@@ -52,7 +52,6 @@ describe('Worker submissions with PostgreSQL', () => {
   let templateVersionId: string;
   let newerVersionId: string;
   let body: CreateSubmissionDto;
-  const evidencePolicies = new Map<string, 'optional' | 'required'>();
 
   beforeAll(async () => {
     const module = await Test.createTestingModule({ imports: [AppModule] })
@@ -81,15 +80,6 @@ describe('Worker submissions with PostgreSQL', () => {
     tasks = app.get(TasksService);
     service = app.get(SubmissionsService);
 
-    // Supply the pending Task API contract field alongside the real task lookup.
-    const getContext = tasks.getSubmissionContext.bind(tasks);
-    vi.spyOn(tasks, 'getSubmissionContext').mockImplementation(
-      async (input, tx) => ({
-        ...(await getContext(input, tx)),
-        evidencePolicy: evidencePolicies.get(input.taskId),
-      }),
-    );
-
     const template = await prisma.template.create({
       data: {
         organizationId,
@@ -104,9 +94,15 @@ describe('Worker submissions with PostgreSQL', () => {
         version: 1,
         sourceDraftRevision: 1,
         name: template.name,
-        metadata: {},
+        metadata: { warehouse: 'Colombo' },
         fields: [
           { id: 'reading', type: 'number', label: 'Reading', required: true },
+          {
+            id: 'photo',
+            type: 'photo',
+            label: 'Equipment photo',
+            required: false,
+          },
         ],
         publishedById: 'manager',
       },
@@ -118,12 +114,18 @@ describe('Worker submissions with PostgreSQL', () => {
         version: 2,
         sourceDraftRevision: 2,
         name: template.name,
-        metadata: {},
+        metadata: { warehouse: 'Colombo' },
         fields: [
           {
             id: 'reading',
             type: 'short-text',
             label: 'Reading',
+            required: true,
+          },
+          {
+            id: 'photo',
+            type: 'photo',
+            label: 'Equipment photo',
             required: true,
           },
         ],
@@ -153,8 +155,8 @@ describe('Worker submissions with PostgreSQL', () => {
     }
   }, 30_000);
 
-  async function createTask() {
-    const task = await prisma.task.create({
+  function createTask(versionId = templateVersionId) {
+    return prisma.task.create({
       data: {
         organizationId,
         title: 'Inspect equipment',
@@ -162,14 +164,12 @@ describe('Worker submissions with PostgreSQL', () => {
         location: 'Machine room',
         dueDate: new Date('2026-11-30'),
         status: 'ASSIGNED',
-        templateVersionId,
+        templateVersionId: versionId,
         supervisorId: supervisor.userId,
         assigneeType: 'WORKER',
         assigneeId: worker.userId,
       },
     });
-    evidencePolicies.set(task.id, 'optional');
-    return task;
   }
 
   beforeEach(async () => {
@@ -189,9 +189,9 @@ describe('Worker submissions with PostgreSQL', () => {
     return submission.send(payload);
   }
 
-  function taskState() {
+  function taskState(taskId = body.taskId) {
     return prisma.task.findUniqueOrThrow({
-      where: { id: body.taskId },
+      where: { id: taskId },
       select: { status: true, assigneeId: true },
     });
   }
@@ -208,14 +208,16 @@ describe('Worker submissions with PostgreSQL', () => {
     });
   }
 
-  async function expectNoWrites() {
-    expect(await savedSubmissions()).toEqual([]);
+  async function expectNoWrites(payload = body) {
+    expect(await savedSubmissions(payload.taskId)).toEqual([]);
     expect(
       await prisma.submissionAttempt.count({
-        where: { organizationId, clientAttemptId: body.clientAttemptId },
+        where: { organizationId, clientAttemptId: payload.clientAttemptId },
       }),
     ).toBe(0);
-    expect(await taskState()).toMatchObject({ status: 'ASSIGNED' });
+    expect(await taskState(payload.taskId)).toMatchObject({
+      status: 'ASSIGNED',
+    });
   }
 
   async function waitForBlockedQuery(blockingPid: number) {
@@ -236,7 +238,7 @@ describe('Worker submissions with PostgreSQL', () => {
       .toBe(true);
   }
 
-  it('returns 201 and stores one attempt against the pinned version, then replays it with 200', async () => {
+  it('accepts answers without an optional photo on the pinned version and replays the receipt', async () => {
     const created = await post(body).expect(201);
     expect(created.body).toEqual({
       taskId: body.taskId,
@@ -329,15 +331,17 @@ describe('Worker submissions with PostgreSQL', () => {
     },
   );
 
-  it('blocks required photos and fails closed when the policy is unavailable', async () => {
-    evidencePolicies.set(body.taskId, 'required');
-    const required = await post(body).expect(409);
-    expect(required.body.code).toBe('PHOTO_REQUIRED');
-
-    evidencePolicies.delete(body.taskId);
-    const unknown = await post(body).expect(503);
-    expect(unknown.body.code).toBe('EVIDENCE_POLICY_UNAVAILABLE');
-    await expectNoWrites();
+  it('returns PHOTO_REQUIRED when the pinned version requires a photo', async () => {
+    const task = await createTask(newerVersionId);
+    const payload = {
+      ...body,
+      taskId: task.id,
+      templateVersionId: task.templateVersionId,
+      answers: [{ fieldId: 'reading', value: '0' }],
+    };
+    const response = await post(payload).expect(409);
+    expect(response.body.code).toBe('PHOTO_REQUIRED');
+    await expectNoWrites(payload);
   });
 
   it('rolls back the task transition and both submission records on failure', async () => {
