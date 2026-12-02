@@ -43,12 +43,15 @@ model TemplateVersion {
   fields      Json   @db.JsonB
 
   publishedById String
-  publishedAt   DateTime @default(now()) @db.Timestamptz(3)
+  publishedAt   DateTime     @default(now()) @db.Timestamptz(3)
+  submissions   Submission[]
 
   template Template @relation(fields: [templateId, organizationId], references: [id, organizationId], onDelete: Restrict, onUpdate: Restrict)
+  tasks    Task[]
 
   @@unique([templateId, version])
   @@unique([templateId, sourceDraftRevision])
+  @@unique([id, organizationId])
   @@index([organizationId, publishedAt])
   @@map("template_versions")
 }
@@ -59,21 +62,152 @@ enum SiteStatus {
 }
 
 model Warehouse {
-  id             String     @id @default(uuid()) @db.Uuid
+  id             String  @id @default(uuid()) @db.Uuid
   organizationId String
   createdById    String?
 
-  name           String
-  city           String
-  address        String?    @default("")
-  supervisor     String     @default("Unassigned")
-  status         SiteStatus @default(ACTIVE)
+  name       String
+  city       String
+  address    String?    @default("")
+  supervisor String     @default("Unassigned")
+  status     SiteStatus @default(ACTIVE)
 
-  createdAt      DateTime   @default(now()) @db.Timestamptz(3)
-  updatedAt      DateTime   @updatedAt @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  locations Location[]
 
   @@unique([id, organizationId])
   @@index([organizationId, status])
   @@index([organizationId, updatedAt])
   @@map("warehouses")
+}
+
+enum TaskStatus {
+  ASSIGNED
+  IN_PROGRESS
+  IN_REVIEW
+  COMPLETE
+}
+
+enum AssigneeType {
+  WORKER
+  STATIONED_PHONE
+}
+
+model Task {
+  id             String  @id @default(uuid()) @db.Uuid
+  organizationId String
+  createdById    String?
+
+  // Display code is TSK-(1000 + number), for example number 42 -> TSK-1042
+  number Int @unique @default(autoincrement())
+
+  title             String
+  warehouse         String
+  location          String
+  templateVersionId String     @db.Uuid
+  supervisorId      String
+  dueDate           DateTime   @db.Date
+  instructions      String     @default("")
+  status            TaskStatus @default(ASSIGNED)
+
+  assigneeType AssigneeType?
+  assigneeId   String?
+
+  archivedAt DateTime? @db.Timestamptz(3)
+  createdAt  DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt  DateTime  @updatedAt @db.Timestamptz(3)
+
+  templateVersion TemplateVersion @relation(fields: [templateVersionId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([id, organizationId])
+  @@index([organizationId, status])
+  @@index([organizationId, updatedAt])
+  @@index([organizationId, assigneeId])
+  @@index([templateVersionId])
+  @@map("tasks")
+}
+
+model Location {
+  id             String @id @default(uuid()) @db.Uuid
+  warehouseId    String @db.Uuid
+  organizationId String
+
+  name         String
+  description  String?    @default("")
+  assignedWork String     @default("0 tasks")
+  status       SiteStatus @default(ACTIVE)
+
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  warehouse Warehouse @relation(fields: [warehouseId, organizationId], references: [id, organizationId], onDelete: Cascade)
+
+  @@unique([id, organizationId])
+  @@index([warehouseId, status])
+  @@index([organizationId, warehouseId])
+  @@map("locations")
+}
+
+enum SubmissionReviewDecision {
+  APPROVED
+  REJECTED
+}
+
+model Submission {
+  id                String @id @default(uuid()) @db.Uuid
+  organizationId    String
+  taskId            String
+  templateVersionId String @db.Uuid
+
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+
+  templateVersion TemplateVersion @relation(fields: [templateVersionId, organizationId], references: [id, organizationId], onDelete: Restrict, onUpdate: Restrict)
+
+  attempts SubmissionAttempt[]
+
+  @@unique([id, organizationId])
+  @@unique([organizationId, taskId])
+  @@index([organizationId, createdAt])
+  @@map("submissions")
+}
+
+model SubmissionAttempt {
+  id              String @id @default(uuid()) @db.Uuid
+  organizationId  String
+  submissionId    String @db.Uuid
+  attemptNumber   Int
+  clientAttemptId String
+  submittedById   String
+
+  answers     Json     @db.JsonB
+  submittedAt DateTime @default(now()) @db.Timestamptz(3)
+
+  submission Submission @relation(fields: [submissionId, organizationId], references: [id, organizationId], onDelete: Restrict, onUpdate: Restrict)
+
+  review SubmissionReview?
+
+  @@unique([id, organizationId])
+  @@unique([submissionId, attemptNumber])
+  @@unique([organizationId, clientAttemptId])
+  @@index([organizationId, submittedAt])
+  @@map("submission_attempts")
+}
+
+model SubmissionReview {
+  id             String @id @default(uuid()) @db.Uuid
+  organizationId String
+  attemptId      String @db.Uuid
+  reviewedById   String
+
+  decision   SubmissionReviewDecision
+  note       String                   @default("")
+  reviewedAt DateTime                 @default(now()) @db.Timestamptz(3)
+
+  attempt SubmissionAttempt @relation(fields: [attemptId, organizationId], references: [id, organizationId], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([attemptId, organizationId])
+  @@index([organizationId, reviewedAt])
+  @@map("submission_reviews")
 }
