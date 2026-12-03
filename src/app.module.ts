@@ -5,7 +5,7 @@ import { AppService } from './app.service.js';
 import { LocationsModule } from './locations/locations.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { TemplatesModule } from './templates/templates.module.js';
-import { WarehousesModule } from './warehouses/warehouses.module.js';
+import { SitesModule } from './sites/sites.module.js';
 
 @Module({
   imports: [
@@ -14,7 +14,7 @@ import { WarehousesModule } from './warehouses/warehouses.module.js';
     }),
     PrismaModule,
     TemplatesModule,
-    WarehousesModule,
+    SitesModule,
     LocationsModule,
   ],
   controllers: [AppController],

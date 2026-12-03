@@ -60,7 +60,7 @@ enum SiteStatus {
   INACTIVE
 }
 
-model Warehouse {
+model Site {
   id             String  @id @default(uuid()) @db.Uuid
   organizationId String
   createdById    String?
@@ -79,12 +79,12 @@ model Warehouse {
   @@unique([id, organizationId])
   @@index([organizationId, status])
   @@index([organizationId, updatedAt])
-  @@map("warehouses")
+  @@map("sites")
 }
 
 model Location {
   id             String     @id @default(uuid()) @db.Uuid
-  warehouseId    String     @db.Uuid
+  siteId         String     @db.Uuid
   organizationId String
 
   name           String
@@ -95,11 +95,11 @@ model Location {
   createdAt      DateTime   @default(now()) @db.Timestamptz(3)
   updatedAt      DateTime   @updatedAt @db.Timestamptz(3)
 
-  warehouse      Warehouse  @relation(fields: [warehouseId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  site           Site       @relation(fields: [siteId, organizationId], references: [id, organizationId], onDelete: Cascade)
 
   @@unique([id, organizationId])
-  @@index([warehouseId, status])
-  @@index([organizationId, warehouseId])
+  @@index([siteId, status])
+  @@index([organizationId, siteId])
   @@map("locations")
 }
 
