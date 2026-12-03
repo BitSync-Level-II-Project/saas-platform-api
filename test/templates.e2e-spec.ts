@@ -23,7 +23,7 @@ const details = {
   description: 'Template status filtering verification',
   industry: 'Logistics',
   process: 'Inspection',
-  warehouse: 'colombo',
+  site: 'colombo',
 };
 const fields = [
   {

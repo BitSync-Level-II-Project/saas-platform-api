@@ -13,7 +13,7 @@ const field = {
 function draft(fields: Prisma.JsonValue) {
   return {
     name: 'Equipment Inspection',
-    metadata: { warehouse: 'colombo' },
+    metadata: { site: 'colombo' },
     fields,
   };
 }

@@ -30,10 +30,10 @@ export function prepareTemplateSnapshot(
       : {};
 
   if (
-    typeof metadata.warehouse !== 'string' ||
-    metadata.warehouse.trim() === ''
+    typeof metadata.site !== 'string' ||
+    metadata.site.trim() === ''
   ) {
-    errors.push('Select an applicable warehouse.');
+    errors.push('Select an applicable site.');
   }
 
   if (

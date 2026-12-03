@@ -95,7 +95,7 @@ export class TemplatesService {
         description: template.description,
         industry: this.getMetadataText(template.metadata, 'industry'),
         process: this.getMetadataText(template.metadata, 'process'),
-        warehouse: this.getMetadataText(template.metadata, 'warehouse'),
+        site: this.getMetadataText(template.metadata, 'site'),
       },
       createdAt: template.createdAt,
       updatedAt: template.updatedAt,
@@ -132,7 +132,7 @@ export class TemplatesService {
         description: version.description,
         industry: this.getMetadataText(version.metadata, 'industry'),
         process: this.getMetadataText(version.metadata, 'process'),
-        warehouse: this.getMetadataText(version.metadata, 'warehouse'),
+        site: this.getMetadataText(version.metadata, 'site'),
       },
       fields: version.fields,
     };
@@ -150,7 +150,7 @@ export class TemplatesService {
         metadata: {
           industry: dto.industry?.trim() ?? '',
           process: dto.process?.trim() ?? '',
-          warehouse: dto.warehouse?.trim() ?? '',
+          site: dto.site?.trim() ?? '',
         },
         fields: [],
       },
@@ -300,7 +300,7 @@ export class TemplatesService {
               ...existingMetadata,
               industry: dto.details.industry?.trim() ?? '',
               process: dto.details.process?.trim() ?? '',
-              warehouse: dto.details.warehouse?.trim() ?? '',
+              site: dto.details.site?.trim() ?? '',
             },
             fields,
             draftRevision: {
