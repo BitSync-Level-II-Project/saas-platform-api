@@ -47,6 +47,7 @@ model TemplateVersion {
   submissions   Submission[]
 
   template Template @relation(fields: [templateId, organizationId], references: [id, organizationId], onDelete: Restrict, onUpdate: Restrict)
+  tasks    Task[]
 
   @@unique([templateId, version])
   @@unique([templateId, sourceDraftRevision])
@@ -82,20 +83,66 @@ model Site {
   @@map("sites")
 }
 
+enum TaskStatus {
+  ASSIGNED
+  IN_PROGRESS
+  IN_REVIEW
+  COMPLETE
+}
+
+enum AssigneeType {
+  WORKER
+  STATIONED_PHONE
+}
+
+model Task {
+  id             String  @id @default(uuid()) @db.Uuid
+  organizationId String
+  createdById    String?
+
+  // Display code is TSK-(1000 + number), for example number 42 -> TSK-1042
+  number Int @unique @default(autoincrement())
+
+  title             String
+  warehouse         String
+  location          String
+  templateVersionId String     @db.Uuid
+  supervisorId      String
+  dueDate           DateTime   @db.Date
+  instructions      String     @default("")
+  status            TaskStatus @default(ASSIGNED)
+
+  assigneeType AssigneeType?
+  assigneeId   String?
+
+  archivedAt DateTime? @db.Timestamptz(3)
+  createdAt  DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt  DateTime  @updatedAt @db.Timestamptz(3)
+
+  templateVersion TemplateVersion @relation(fields: [templateVersionId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([id, organizationId])
+  @@index([organizationId, status])
+  @@index([organizationId, updatedAt])
+  @@index([organizationId, assigneeId])
+  @@index([templateVersionId])
+  @@map("tasks")
+}
+
 model Location {
   id             String     @id @default(uuid()) @db.Uuid
   siteId         String     @db.Uuid
   organizationId String
 
-  name           String
-  description    String?    @default("")
-  assignedWork   String     @default("0 tasks")
-  status         SiteStatus @default(ACTIVE)
+  name         String
+  description  String?    @default("")
+  assignedWork String     @default("0 tasks")
+  status       SiteStatus @default(ACTIVE)
 
-  createdAt      DateTime   @default(now()) @db.Timestamptz(3)
-  updatedAt      DateTime   @updatedAt @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
-  site           Site       @relation(fields: [siteId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  site Site @relation(fields: [siteId, organizationId], references: [id, organizationId], onDelete: Cascade)
 
   @@unique([id, organizationId])
   @@index([siteId, status])
