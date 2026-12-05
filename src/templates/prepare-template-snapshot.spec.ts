@@ -23,6 +23,21 @@ describe('prepareTemplateSnapshot', () => {
     const result = prepareTemplateSnapshot(draft([field]));
 
     expect(result.fields).toEqual([field]);
+    expect(result.metadata).toEqual({ site: 'colombo' });
+  });
+
+  it('normalizes legacy metadata.warehouse into metadata.site when publishing a pre-rename draft', () => {
+    const result = prepareTemplateSnapshot({
+      name: 'Pre-Rename Inspection',
+      metadata: { industry: 'Logistics', warehouse: 'colombo' },
+      fields: [field],
+    });
+
+    expect(result.metadata).toEqual({
+      industry: 'Logistics',
+      site: 'colombo',
+    });
+    expect(result.fields).toEqual([field]);
   });
 
   const invalidCases: Array<{

@@ -1,5 +1,7 @@
 import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { Server } from 'node:http';
 import type { INestApplication } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -421,4 +423,113 @@ describe('Template API contract from the PDF (PostgreSQL)', () => {
       }
     },
   );
+
+  it('preserves pre-rename metadata.warehouse site values across draft read, published read, and draft publish on upgrade', async () => {
+    // 1. Seed pre-rename records directly in PostgreSQL using legacy metadata.warehouse
+    const legacyDraft = await prisma.template.create({
+      data: {
+        organizationId,
+        createdById: 'e2e-manager',
+        name: 'Pre-Rename Draft Template',
+        description: 'Created before warehouse-to-site rename',
+        metadata: {
+          industry: 'Logistics',
+          process: 'Inspection',
+          warehouse: 'colombo',
+        },
+        fields,
+      },
+    });
+
+    const legacyPublishedTemplate = await prisma.template.create({
+      data: {
+        organizationId,
+        createdById: 'e2e-manager',
+        name: 'Pre-Rename Published Template',
+        description: 'Published before warehouse-to-site rename',
+        metadata: {
+          industry: 'Logistics',
+          process: 'Inspection',
+          warehouse: 'colombo',
+        },
+        fields,
+      },
+    });
+
+    await prisma.templateVersion.create({
+      data: {
+        templateId: legacyPublishedTemplate.id,
+        organizationId,
+        version: 1,
+        sourceDraftRevision: 1,
+        name: legacyPublishedTemplate.name,
+        description: legacyPublishedTemplate.description,
+        metadata: {
+          industry: 'Logistics',
+          process: 'Inspection',
+          warehouse: 'colombo',
+        },
+        fields,
+        publishedById: 'e2e-manager',
+      },
+    });
+
+    // 2. Run the actual JSONB metadata upgrade migration SQL against PostgreSQL
+    const migrationSql = readFileSync(
+      join(
+        process.cwd(),
+        'prisma/migrations/20261205093000_migrate_template_metadata_warehouse_to_site/migration.sql',
+      ),
+      'utf8',
+    );
+    const statements = migrationSql
+      .split(';')
+      .map((statement) => statement.trim())
+      .filter((statement) => statement.length > 0);
+
+    for (const statement of statements) {
+      await prisma.$executeRawUnsafe(statement);
+    }
+
+    // Verify JSONB keys were migrated cleanly in PostgreSQL
+    const migratedDraftRow = await prisma.template.findUniqueOrThrow({
+      where: { id: legacyDraft.id },
+    });
+    expect(migratedDraftRow.metadata).toEqual({
+      industry: 'Logistics',
+      process: 'Inspection',
+      site: 'colombo',
+    });
+
+    const migratedVersionRow = await prisma.templateVersion.findFirstOrThrow({
+      where: { templateId: legacyPublishedTemplate.id, organizationId },
+    });
+    expect(migratedVersionRow.metadata).toEqual({
+      industry: 'Logistics',
+      process: 'Inspection',
+      site: 'colombo',
+    });
+
+    // Case 1: Read the migrated pre-rename draft
+    const draftRes = await api().get(`${base}/${legacyDraft.id}`).expect(200);
+    expect(draftRes.body.details.site).toBe('colombo');
+
+    // Case 2: Read the migrated pre-rename published version
+    const publishedRes = await api()
+      .get(`${base}/${legacyPublishedTemplate.id}/published`)
+      .expect(200);
+    expect(publishedRes.body.details.site).toBe('colombo');
+
+    // Case 3: Publish the pre-rename draft without manually reselecting its site
+    const publishRes = await api()
+      .post(`${base}/${legacyDraft.id}/publish`)
+      .send({ expectedRevision: 1 })
+      .expect(201);
+    expect(publishRes.body.details.site).toBe('colombo');
+
+    const newlyPublishedRes = await api()
+      .get(`${base}/${legacyDraft.id}/published`)
+      .expect(200);
+    expect(newlyPublishedRes.body.details.site).toBe('colombo');
+  });
 });

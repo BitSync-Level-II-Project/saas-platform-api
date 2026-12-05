@@ -75,6 +75,14 @@ export class TemplatesService {
     return typeof value === 'string' ? value : '';
   }
 
+  private getSiteMetadata(metadata: Prisma.JsonValue): string {
+    const site = this.getMetadataText(metadata, 'site').trim();
+    if (site !== '') {
+      return site;
+    }
+    return this.getMetadataText(metadata, 'warehouse').trim();
+  }
+
   private toTemplateSummary(template: TemplateWithVersions) {
     const latestVersion = template.versions[0];
 
@@ -95,7 +103,7 @@ export class TemplatesService {
         description: template.description,
         industry: this.getMetadataText(template.metadata, 'industry'),
         process: this.getMetadataText(template.metadata, 'process'),
-        site: this.getMetadataText(template.metadata, 'site'),
+        site: this.getSiteMetadata(template.metadata),
       },
       createdAt: template.createdAt,
       updatedAt: template.updatedAt,
@@ -132,7 +140,7 @@ export class TemplatesService {
         description: version.description,
         industry: this.getMetadataText(version.metadata, 'industry'),
         process: this.getMetadataText(version.metadata, 'process'),
-        site: this.getMetadataText(version.metadata, 'site'),
+        site: this.getSiteMetadata(version.metadata),
       },
       fields: version.fields,
     };
@@ -281,7 +289,11 @@ export class TemplatesService {
           current.metadata !== null &&
           typeof current.metadata === 'object' &&
           !Array.isArray(current.metadata)
-            ? current.metadata
+            ? Object.fromEntries(
+                Object.entries(current.metadata).filter(
+                  ([key]) => key !== 'warehouse',
+                ),
+              )
             : {};
 
         const result = await tx.template.updateMany({
