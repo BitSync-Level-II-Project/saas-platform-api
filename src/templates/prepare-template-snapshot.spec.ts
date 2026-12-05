@@ -13,7 +13,7 @@ const field = {
 function draft(fields: Prisma.JsonValue) {
   return {
     name: 'Equipment Inspection',
-    metadata: { warehouse: 'colombo' },
+    metadata: { site: 'colombo' },
     fields,
   };
 }
@@ -22,6 +22,21 @@ describe('prepareTemplateSnapshot', () => {
   it('accepts a complete template', () => {
     const result = prepareTemplateSnapshot(draft([field]));
 
+    expect(result.fields).toEqual([field]);
+    expect(result.metadata).toEqual({ site: 'colombo' });
+  });
+
+  it('normalizes legacy metadata.warehouse into metadata.site when publishing a pre-rename draft', () => {
+    const result = prepareTemplateSnapshot({
+      name: 'Pre-Rename Inspection',
+      metadata: { industry: 'Logistics', warehouse: 'colombo' },
+      fields: [field],
+    });
+
+    expect(result.metadata).toEqual({
+      industry: 'Logistics',
+      site: 'colombo',
+    });
     expect(result.fields).toEqual([field]);
   });
 

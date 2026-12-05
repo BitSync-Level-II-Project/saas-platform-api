@@ -5,12 +5,12 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../prisma/prisma.service.js';
-import type { CreateWarehouseDto } from './dto/create-warehouse.dto.js';
-import type { ListWarehousesDto } from './dto/list-warehouses.dto.js';
-import type { UpdateWarehouseDto } from './dto/update-warehouse.dto.js';
+import type { CreateSiteDto } from './dto/create-site.dto.js';
+import type { ListSitesDto } from './dto/list-sites.dto.js';
+import type { UpdateSiteDto } from './dto/update-site.dto.js';
 
 @Injectable()
-export class WarehousesService {
+export class SitesService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly config: ConfigService,
@@ -19,7 +19,7 @@ export class WarehousesService {
   private getDevelopmentContext() {
     const enabled =
       this.config.get<string>('NODE_ENV') === 'development' &&
-      this.config.get<string>('ENABLE_WAREHOUSE_DEV_API') === 'true';
+      this.config.get<string>('ENABLE_SITE_DEV_API') === 'true';
 
     if (!enabled) {
       throw new NotFoundException();
@@ -35,15 +35,15 @@ export class WarehousesService {
 
     if (!organizationId || !userId) {
       throw new ServiceUnavailableException(
-        'Warehouse development context is not configured.',
+        'Site development context is not configured.',
       );
     }
 
     return { organizationId, userId };
   }
 
-  // 1. Get all warehouses with search, status filter, and pagination
-  async findAll(query: ListWarehousesDto) {
+  // 1. Get all sites with search, status filter, and pagination
+  async findAll(query: ListSitesDto) {
     const context = this.getDevelopmentContext();
     const { page, limit, search, status } = query;
 
@@ -62,8 +62,8 @@ export class WarehousesService {
     };
 
     const [total, items] = await Promise.all([
-      this.prisma.warehouse.count({ where }),
-      this.prisma.warehouse.findMany({
+      this.prisma.site.count({ where }),
+      this.prisma.site.findMany({
         where,
         include: {
           _count: {
@@ -77,16 +77,16 @@ export class WarehousesService {
     ]);
 
     return {
-      items: items.map((w) => ({
-        id: w.id,
-        name: w.name,
-        city: w.city,
-        address: w.address ?? '',
-        supervisor: w.supervisor,
-        status: w.status === 'ACTIVE' ? 'Active' : 'Inactive',
-        locations: (w as any)._count?.locations ?? 0,
-        createdAt: w.createdAt,
-        updatedAt: w.updatedAt,
+      items: items.map((s) => ({
+        id: s.id,
+        name: s.name,
+        city: s.city,
+        address: s.address ?? '',
+        supervisor: s.supervisor,
+        status: s.status === 'ACTIVE' ? 'Active' : 'Inactive',
+        locations: (s as any)._count?.locations ?? 0,
+        createdAt: s.createdAt,
+        updatedAt: s.updatedAt,
       })),
       total,
       page,
@@ -95,11 +95,11 @@ export class WarehousesService {
     };
   }
 
-  // 2. Get a single warehouse by ID (multi-tenant safe)
+  // 2. Get a single site by ID (multi-tenant safe)
   async findOne(id: string) {
     const context = this.getDevelopmentContext();
 
-    const warehouse = await this.prisma.warehouse.findFirst({
+    const site = await this.prisma.site.findFirst({
       where: {
         id,
         organizationId: context.organizationId,
@@ -111,28 +111,28 @@ export class WarehousesService {
       },
     });
 
-    if (!warehouse) {
-      throw new NotFoundException(`Warehouse with ID "${id}" was not found.`);
+    if (!site) {
+      throw new NotFoundException(`Site with ID "${id}" was not found.`);
     }
 
     return {
-      id: warehouse.id,
-      name: warehouse.name,
-      city: warehouse.city,
-      address: warehouse.address ?? '',
-      supervisor: warehouse.supervisor,
-      status: warehouse.status === 'ACTIVE' ? 'Active' : 'Inactive',
-      locations: (warehouse as any)._count?.locations ?? 0,
-      createdAt: warehouse.createdAt,
-      updatedAt: warehouse.updatedAt,
+      id: site.id,
+      name: site.name,
+      city: site.city,
+      address: site.address ?? '',
+      supervisor: site.supervisor,
+      status: site.status === 'ACTIVE' ? 'Active' : 'Inactive',
+      locations: (site as any)._count?.locations ?? 0,
+      createdAt: site.createdAt,
+      updatedAt: site.updatedAt,
     };
   }
 
-  // 3. Create a new warehouse
-  async create(dto: CreateWarehouseDto) {
+  // 3. Create a new site
+  async create(dto: CreateSiteDto) {
     const context = this.getDevelopmentContext();
 
-    const warehouse = await this.prisma.warehouse.create({
+    const site = await this.prisma.site.create({
       data: {
         organizationId: context.organizationId,
         createdById: context.userId,
@@ -148,26 +148,26 @@ export class WarehousesService {
     });
 
     return {
-      id: warehouse.id,
-      name: warehouse.name,
-      city: warehouse.city,
-      address: warehouse.address ?? '',
-      supervisor: warehouse.supervisor,
-      status: warehouse.status === 'ACTIVE' ? 'Active' : 'Inactive',
+      id: site.id,
+      name: site.name,
+      city: site.city,
+      address: site.address ?? '',
+      supervisor: site.supervisor,
+      status: site.status === 'ACTIVE' ? 'Active' : 'Inactive',
       locations: 0,
-      createdAt: warehouse.createdAt,
-      updatedAt: warehouse.updatedAt,
+      createdAt: site.createdAt,
+      updatedAt: site.updatedAt,
     };
   }
 
-  // 4. Update an existing warehouse (partial update & status toggle)
-  async update(id: string, dto: UpdateWarehouseDto) {
+  // 4. Update an existing site (partial update & status toggle)
+  async update(id: string, dto: UpdateSiteDto) {
     const context = this.getDevelopmentContext();
 
     // Verify existence first
     await this.findOne(id);
 
-    const warehouse = await this.prisma.warehouse.update({
+    const site = await this.prisma.site.update({
       where: {
         id_organizationId: {
           id,
@@ -201,26 +201,26 @@ export class WarehousesService {
     });
 
     return {
-      id: warehouse.id,
-      name: warehouse.name,
-      city: warehouse.city,
-      address: warehouse.address ?? '',
-      supervisor: warehouse.supervisor,
-      status: warehouse.status === 'ACTIVE' ? 'Active' : 'Inactive',
-      locations: (warehouse as any)._count?.locations ?? 0,
-      createdAt: warehouse.createdAt,
-      updatedAt: warehouse.updatedAt,
+      id: site.id,
+      name: site.name,
+      city: site.city,
+      address: site.address ?? '',
+      supervisor: site.supervisor,
+      status: site.status === 'ACTIVE' ? 'Active' : 'Inactive',
+      locations: (site as any)._count?.locations ?? 0,
+      createdAt: site.createdAt,
+      updatedAt: site.updatedAt,
     };
   }
 
-  // 5. Delete a warehouse
+  // 5. Delete a site
   async remove(id: string) {
     const context = this.getDevelopmentContext();
 
     // Verify existence first
     await this.findOne(id);
 
-    await this.prisma.warehouse.delete({
+    await this.prisma.site.delete({
       where: {
         id_organizationId: {
           id,
@@ -231,7 +231,7 @@ export class WarehousesService {
 
     return {
       success: true,
-      message: `Warehouse with ID "${id}" was deleted successfully.`,
+      message: `Site with ID "${id}" was deleted successfully.`,
     };
   }
 }

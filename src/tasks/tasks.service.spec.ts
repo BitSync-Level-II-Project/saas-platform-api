@@ -15,7 +15,7 @@ const record = {
   createdById: 'local-demo-manager',
   number: 42,
   title: 'Morning equipment check',
-  warehouse: 'Colombo',
+  site: 'Colombo',
   location: 'Machine room',
   templateVersionId: 'c1111111-89ab-4cde-bf01-23456789abcd',
   supervisorId: 'supervisor-1',
@@ -95,7 +95,7 @@ describe('TasksService', () => {
   describe('create', () => {
     const dto = {
       title: '  Morning equipment check  ',
-      warehouse: 'Colombo',
+      site: 'Colombo',
       location: 'Machine room',
       templateVersionId: record.templateVersionId,
       supervisorId: 'supervisor-1',

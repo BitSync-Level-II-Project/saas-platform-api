@@ -22,7 +22,7 @@ export class CreateTaskDto {
   @IsString()
   @IsNotEmpty()
   @MaxLength(100)
-  warehouse!: string;
+  site!: string;
 
   @Transform(trim)
   @IsString()

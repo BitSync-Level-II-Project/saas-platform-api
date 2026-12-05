@@ -81,7 +81,7 @@ export class TasksService {
       id: task.id,
       code: `TSK-${1000 + task.number}`,
       title: task.title,
-      warehouse: task.warehouse,
+      site: task.site,
       location: task.location,
       templateVersionId: task.templateVersionId,
       templateName: task.templateVersion.name,
@@ -135,7 +135,7 @@ export class TasksService {
         organizationId: context.organizationId,
         createdById: context.userId,
         title: dto.title.trim(),
-        warehouse: dto.warehouse.trim(),
+        site: dto.site.trim(),
         location: dto.location.trim(),
         templateVersionId: dto.templateVersionId,
         supervisorId: dto.supervisorId.trim(),
@@ -175,7 +175,7 @@ export class TasksService {
         ? {
             OR: [
               { title: { contains: search, mode: 'insensitive' as const } },
-              { warehouse: { contains: search, mode: 'insensitive' as const } },
+              { site: { contains: search, mode: 'insensitive' as const } },
               { location: { contains: search, mode: 'insensitive' as const } },
               {
                 templateVersion: {

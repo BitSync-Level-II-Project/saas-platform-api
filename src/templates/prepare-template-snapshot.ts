@@ -22,19 +22,31 @@ export function prepareTemplateSnapshot(
     errors.push('Enter a template name.');
   }
 
-  const metadata: Prisma.InputJsonObject =
+  const rawMetadata: Record<string, Prisma.InputJsonValue | null> =
     source.metadata !== null &&
     typeof source.metadata === 'object' &&
     !Array.isArray(source.metadata)
-      ? { ...source.metadata }
+      ? { ...(source.metadata as Record<string, Prisma.InputJsonValue | null>) }
       : {};
 
-  if (
-    typeof metadata.warehouse !== 'string' ||
-    metadata.warehouse.trim() === ''
-  ) {
-    errors.push('Select an applicable warehouse.');
+  const legacySiteKey = 'warehouse';
+  const resolvedSite =
+    typeof rawMetadata.site === 'string' && rawMetadata.site.trim() !== ''
+      ? rawMetadata.site.trim()
+      : typeof rawMetadata[legacySiteKey] === 'string' &&
+          rawMetadata[legacySiteKey].trim() !== ''
+        ? rawMetadata[legacySiteKey].trim()
+        : '';
+
+  delete rawMetadata[legacySiteKey];
+
+  if (resolvedSite === '') {
+    errors.push('Select an applicable site.');
+  } else {
+    rawMetadata.site = resolvedSite;
   }
+
+  const metadata: Prisma.InputJsonObject = rawMetadata;
 
   if (
     !Array.isArray(source.fields) ||

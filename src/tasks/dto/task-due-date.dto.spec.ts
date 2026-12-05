@@ -7,7 +7,7 @@ import { UpdateTaskDto } from './update-task.dto.js';
 
 const validCreate = {
   title: 'Morning equipment check',
-  warehouse: 'Colombo',
+  site: 'Colombo',
   location: 'Machine room',
   templateVersionId: 'c1111111-89ab-4cde-bf01-23456789abcd',
   supervisorId: 'supervisor-1',
