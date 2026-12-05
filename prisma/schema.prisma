@@ -104,7 +104,7 @@ model Task {
   number Int @unique @default(autoincrement())
 
   title             String
-  warehouse         String
+  site              String
   location          String
   templateVersionId String     @db.Uuid
   supervisorId      String
