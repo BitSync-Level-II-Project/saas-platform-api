@@ -481,8 +481,19 @@ describe('Template API contract from the PDF (PostgreSQL)', () => {
         .map((statement) => statement.trim())
         .filter((statement) => statement.length > 0);
 
-      for (const statement of statements) {
-        await isolatedPool.query(statement);
+      const client = await isolatedPool.connect();
+      try {
+        await client.query('BEGIN');
+        await client.query(`SET LOCAL search_path TO "${isolatedSchema}"`);
+        for (const statement of statements) {
+          await client.query(statement);
+        }
+        await client.query('COMMIT');
+      } catch (error) {
+        await client.query('ROLLBACK').catch(() => undefined);
+        throw error;
+      } finally {
+        client.release();
       }
     };
 
