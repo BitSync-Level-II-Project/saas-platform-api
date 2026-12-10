@@ -6,9 +6,12 @@ import type { Server } from 'node:http';
 import type { INestApplication } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
+import { PrismaPg } from '@prisma/adapter-pg';
+import { Pool } from 'pg';
 import request from 'supertest';
 import { AppModule } from '../src/app.module.js';
 import { configureApp } from '../src/configure-app.js';
+import { PrismaClient } from '../src/generated/prisma/client.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 
 const base = '/api/v1/templates';
@@ -424,112 +427,209 @@ describe('Template API contract from the PDF (PostgreSQL)', () => {
     },
   );
 
-  it('preserves pre-rename metadata.warehouse site values across draft read, published read, and draft publish on upgrade', async () => {
-    // 1. Seed pre-rename records directly in PostgreSQL using legacy metadata.warehouse
-    const legacyDraft = await prisma.template.create({
+  it('preserves pre-rename metadata.warehouse site values in an isolated schema without touching outside legacy records', async () => {
+    // 1. Seed a legacy record OUTSIDE the isolated schema (in the default schema)
+    //    to prove running the upgrade test never mutates other organizations' data.
+    const outsideLegacyMetadata = {
+      industry: 'Logistics',
+      process: 'Inspection',
+      warehouse: 'galle',
+    };
+    const outsideLegacyTemplate = await prisma.template.create({
       data: {
-        organizationId,
-        createdById: 'e2e-manager',
-        name: 'Pre-Rename Draft Template',
-        description: 'Created before warehouse-to-site rename',
-        metadata: {
-          industry: 'Logistics',
-          process: 'Inspection',
-          warehouse: 'colombo',
-        },
+        organizationId: otherOrganizationId,
+        createdById: 'other-org-manager',
+        name: 'Outside Legacy Template',
+        description: 'Must remain untouched by isolated migration test',
+        metadata: outsideLegacyMetadata,
         fields,
       },
     });
-
-    const legacyPublishedTemplate = await prisma.template.create({
+    const outsideLegacyVersion = await prisma.templateVersion.create({
       data: {
-        organizationId,
-        createdById: 'e2e-manager',
-        name: 'Pre-Rename Published Template',
-        description: 'Published before warehouse-to-site rename',
-        metadata: {
-          industry: 'Logistics',
-          process: 'Inspection',
-          warehouse: 'colombo',
-        },
-        fields,
-      },
-    });
-
-    await prisma.templateVersion.create({
-      data: {
-        templateId: legacyPublishedTemplate.id,
-        organizationId,
+        templateId: outsideLegacyTemplate.id,
+        organizationId: otherOrganizationId,
         version: 1,
         sourceDraftRevision: 1,
-        name: legacyPublishedTemplate.name,
-        description: legacyPublishedTemplate.description,
-        metadata: {
-          industry: 'Logistics',
-          process: 'Inspection',
-          warehouse: 'colombo',
-        },
+        name: outsideLegacyTemplate.name,
+        description: outsideLegacyTemplate.description,
+        metadata: outsideLegacyMetadata,
         fields,
-        publishedById: 'e2e-manager',
+        publishedById: 'other-org-manager',
       },
     });
 
-    // 2. Run the actual JSONB metadata upgrade migration SQL against PostgreSQL
-    const migrationSql = readFileSync(
-      join(
-        process.cwd(),
+    // 2. Create a disposable isolated PostgreSQL schema for the upgrade test
+    const isolatedSchema = `e2e_upgrade_${randomUUID().replace(/-/g, '')}`;
+    const databaseUrl = app.get(ConfigService).getOrThrow<string>('DATABASE_URL');
+
+    await prisma.$executeRawUnsafe(`CREATE SCHEMA "${isolatedSchema}"`);
+
+    const isolatedPool = new Pool({
+      connectionString: databaseUrl,
+      max: 1,
+      connectionTimeoutMillis: 5000,
+    });
+
+    let isolatedPrisma: PrismaClient | undefined;
+    let isolatedApp: INestApplication<Server> | undefined;
+
+    const runSqlMigration = async (relativeMigrationPath: string) => {
+      const sql = readFileSync(join(process.cwd(), relativeMigrationPath), 'utf8');
+      const statements = sql
+        .split(';')
+        .map((statement) => statement.trim())
+        .filter((statement) => statement.length > 0);
+
+      for (const statement of statements) {
+        await isolatedPool.query(statement);
+      }
+    };
+
+    try {
+      await isolatedPool.query(`SET search_path TO "${isolatedSchema}"`);
+
+      // Provision pre-rename template tables inside the isolated schema
+      await runSqlMigration(
+        'prisma/migrations/20261107064718_add_template_models/migration.sql',
+      );
+
+      isolatedPrisma = new PrismaClient({
+        adapter: new PrismaPg(isolatedPool, { schema: isolatedSchema }),
+      });
+      await isolatedPrisma.$connect();
+
+      const isolatedModule = await Test.createTestingModule({
+        imports: [AppModule],
+      })
+        .overrideProvider(ConfigService)
+        .useValue(new ConfigService(context))
+        .overrideProvider(PrismaService)
+        .useValue(isolatedPrisma)
+        .compile();
+
+      isolatedApp = isolatedModule.createNestApplication();
+      configureApp(isolatedApp);
+      await isolatedApp.init();
+
+      const isolatedApi = () => request(isolatedApp!.getHttpServer());
+
+      // 3. Seed pre-rename draft & published template inside the isolated schema
+      const legacyDraft = await isolatedPrisma.template.create({
+        data: {
+          organizationId,
+          createdById: 'e2e-manager',
+          name: 'Pre-Rename Draft Template',
+          description: 'Created before warehouse-to-site rename',
+          metadata: {
+            industry: 'Logistics',
+            process: 'Inspection',
+            warehouse: 'colombo',
+          },
+          fields,
+        },
+      });
+
+      const legacyPublishedTemplate = await isolatedPrisma.template.create({
+        data: {
+          organizationId,
+          createdById: 'e2e-manager',
+          name: 'Pre-Rename Published Template',
+          description: 'Published before warehouse-to-site rename',
+          metadata: {
+            industry: 'Logistics',
+            process: 'Inspection',
+            warehouse: 'colombo',
+          },
+          fields,
+        },
+      });
+
+      await isolatedPrisma.templateVersion.create({
+        data: {
+          templateId: legacyPublishedTemplate.id,
+          organizationId,
+          version: 1,
+          sourceDraftRevision: 1,
+          name: legacyPublishedTemplate.name,
+          description: legacyPublishedTemplate.description,
+          metadata: {
+            industry: 'Logistics',
+            process: 'Inspection',
+            warehouse: 'colombo',
+          },
+          fields,
+          publishedById: 'e2e-manager',
+        },
+      });
+
+      // 4. Execute the actual JSONB metadata upgrade migration SQL inside the isolated schema
+      await runSqlMigration(
         'prisma/migrations/20261205093000_migrate_template_metadata_warehouse_to_site/migration.sql',
-      ),
-      'utf8',
-    );
-    const statements = migrationSql
-      .split(';')
-      .map((statement) => statement.trim())
-      .filter((statement) => statement.length > 0);
+      );
 
-    for (const statement of statements) {
-      await prisma.$executeRawUnsafe(statement);
+      // Verify JSONB keys were migrated cleanly inside the isolated schema
+      const migratedDraftRow = await isolatedPrisma.template.findUniqueOrThrow({
+        where: { id: legacyDraft.id },
+      });
+      expect(migratedDraftRow.metadata).toEqual({
+        industry: 'Logistics',
+        process: 'Inspection',
+        site: 'colombo',
+      });
+
+      const migratedVersionRow =
+        await isolatedPrisma.templateVersion.findFirstOrThrow({
+          where: { templateId: legacyPublishedTemplate.id, organizationId },
+        });
+      expect(migratedVersionRow.metadata).toEqual({
+        industry: 'Logistics',
+        process: 'Inspection',
+        site: 'colombo',
+      });
+
+      // Case 1: Read the migrated pre-rename draft
+      const draftRes = await isolatedApi()
+        .get(`${base}/${legacyDraft.id}`)
+        .expect(200);
+      expect(draftRes.body.details.site).toBe('colombo');
+
+      // Case 2: Read the migrated pre-rename published version
+      const publishedRes = await isolatedApi()
+        .get(`${base}/${legacyPublishedTemplate.id}/published`)
+        .expect(200);
+      expect(publishedRes.body.details.site).toBe('colombo');
+
+      // Case 3: Publish the pre-rename draft without manually reselecting its site
+      const publishRes = await isolatedApi()
+        .post(`${base}/${legacyDraft.id}/publish`)
+        .send({ expectedRevision: 1 })
+        .expect(201);
+      expect(publishRes.body.details.site).toBe('colombo');
+
+      const newlyPublishedRes = await isolatedApi()
+        .get(`${base}/${legacyDraft.id}/published`)
+        .expect(200);
+      expect(newlyPublishedRes.body.details.site).toBe('colombo');
+
+      // Case 4: Verify the outside legacy records in the default schema stayed untouched
+      const outsideTemplateAfter = await prisma.template.findUniqueOrThrow({
+        where: { id: outsideLegacyTemplate.id },
+      });
+      expect(outsideTemplateAfter.metadata).toEqual(outsideLegacyMetadata);
+
+      const outsideVersionAfter =
+        await prisma.templateVersion.findUniqueOrThrow({
+          where: { id: outsideLegacyVersion.id },
+        });
+      expect(outsideVersionAfter.metadata).toEqual(outsideLegacyMetadata);
+    } finally {
+      await isolatedApp?.close();
+      await isolatedPrisma?.$disconnect();
+      await isolatedPool.end();
+      await prisma.$executeRawUnsafe(
+        `DROP SCHEMA IF EXISTS "${isolatedSchema}" CASCADE`,
+      );
     }
-
-    // Verify JSONB keys were migrated cleanly in PostgreSQL
-    const migratedDraftRow = await prisma.template.findUniqueOrThrow({
-      where: { id: legacyDraft.id },
-    });
-    expect(migratedDraftRow.metadata).toEqual({
-      industry: 'Logistics',
-      process: 'Inspection',
-      site: 'colombo',
-    });
-
-    const migratedVersionRow = await prisma.templateVersion.findFirstOrThrow({
-      where: { templateId: legacyPublishedTemplate.id, organizationId },
-    });
-    expect(migratedVersionRow.metadata).toEqual({
-      industry: 'Logistics',
-      process: 'Inspection',
-      site: 'colombo',
-    });
-
-    // Case 1: Read the migrated pre-rename draft
-    const draftRes = await api().get(`${base}/${legacyDraft.id}`).expect(200);
-    expect(draftRes.body.details.site).toBe('colombo');
-
-    // Case 2: Read the migrated pre-rename published version
-    const publishedRes = await api()
-      .get(`${base}/${legacyPublishedTemplate.id}/published`)
-      .expect(200);
-    expect(publishedRes.body.details.site).toBe('colombo');
-
-    // Case 3: Publish the pre-rename draft without manually reselecting its site
-    const publishRes = await api()
-      .post(`${base}/${legacyDraft.id}/publish`)
-      .send({ expectedRevision: 1 })
-      .expect(201);
-    expect(publishRes.body.details.site).toBe('colombo');
-
-    const newlyPublishedRes = await api()
-      .get(`${base}/${legacyDraft.id}/published`)
-      .expect(200);
-    expect(newlyPublishedRes.body.details.site).toBe('colombo');
-  });
+  }, 30000);
 });
