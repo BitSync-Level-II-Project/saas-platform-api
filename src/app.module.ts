@@ -1,7 +1,13 @@
-import { Module } from '@nestjs/common';
+import {
+  type MiddlewareConsumer,
+  Module,
+  type NestModule,
+} from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';
+import { AuthModule } from './auth/auth.module.js';
+import { DevWorkerAuthMiddleware } from './auth/dev-worker-auth.middleware.js';
 import { LocationsModule } from './locations/locations.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { SitesModule } from './sites/sites.module.js';
@@ -15,6 +21,7 @@ import { TemplatesModule } from './templates/templates.module.js';
       isGlobal: true,
     }),
     PrismaModule,
+    AuthModule,
     TasksModule,
     TemplatesModule,
     SitesModule,
@@ -24,4 +31,8 @@ import { TemplatesModule } from './templates/templates.module.js';
   controllers: [AppController],
   providers: [AppService],
 })
-export class AppModule {}
+export class AppModule implements NestModule {
+  configure(consumer: MiddlewareConsumer) {
+    consumer.apply(DevWorkerAuthMiddleware).forRoutes('*');
+  }
+}
