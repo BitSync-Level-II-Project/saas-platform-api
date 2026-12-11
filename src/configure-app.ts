@@ -4,8 +4,15 @@ import type { INestApplication } from '@nestjs/common';
 export function configureApp(app: INestApplication) {
   app.setGlobalPrefix('api/v1');
 
+  const allowedOrigins = (
+    process.env.FRONTEND_ORIGIN ?? 'http://localhost:5173,http://localhost:8081'
+  )
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean);
+
   app.enableCors({
-    origin: process.env.FRONTEND_ORIGIN ?? 'http://localhost:5173',
+    origin: allowedOrigins.length === 1 ? allowedOrigins[0] : allowedOrigins,
     credentials: true,
   });
 

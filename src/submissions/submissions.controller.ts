@@ -2,6 +2,9 @@ import {
   Body,
   Controller,
   ForbiddenException,
+  Get,
+  Param,
+  ParseUUIDPipe,
   Post,
   Req,
   Res,
@@ -12,7 +15,7 @@ import type { Request, Response } from 'express';
 import { CreateSubmissionDto } from './dto/create-submission.dto.js';
 import { SubmissionsService } from './submissions.service.js';
 
-type WorkerRequest = Request & {
+type AuthenticatedRequest = Request & {
   user?: { userId: string; organizationId: string; role: string };
 };
 
@@ -20,9 +23,39 @@ type WorkerRequest = Request & {
 export class SubmissionsController {
   constructor(private readonly submissions: SubmissionsService) {}
 
+  private resolveManagerContext(request: AuthenticatedRequest) {
+    const user = request.user;
+    if (user?.userId && user?.organizationId) {
+      if (user.role !== 'MANAGER' && user.role !== 'SUPERVISOR') {
+        throw new ForbiddenException({
+          code: 'MANAGER_OR_SUPERVISOR_REQUIRED',
+          message: 'Manager or supervisor access is required.',
+        });
+      }
+      return this.submissions.resolveReadContext(user);
+    }
+
+    return this.submissions.resolveReadContext();
+  }
+
+  @Get()
+  findAll(@Req() request: AuthenticatedRequest) {
+    const context = this.resolveManagerContext(request);
+    return this.submissions.findAll(context);
+  }
+
+  @Get(':id')
+  findOne(
+    @Req() request: AuthenticatedRequest,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+  ) {
+    const context = this.resolveManagerContext(request);
+    return this.submissions.findOne(context, id);
+  }
+
   @Post()
   async submit(
-    @Req() request: WorkerRequest,
+    @Req() request: AuthenticatedRequest,
     @Body() dto: CreateSubmissionDto,
     @Res() response: Response,
   ) {

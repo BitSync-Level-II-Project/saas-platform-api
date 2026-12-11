@@ -4,7 +4,9 @@ import {
   Injectable,
   InternalServerErrorException,
   NotFoundException,
+  ServiceUnavailableException,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { plainToInstance } from 'class-transformer';
 import { isUUID, validateSync } from 'class-validator';
 
@@ -22,6 +24,46 @@ import { validateSubmissionAnswers } from './validate-submission-answers.js';
 export type WorkerContext = {
   organizationId: string;
   userId: string;
+};
+
+export type ManagerReadContext = {
+  organizationId: string;
+  userId: string;
+};
+
+export type CollectedAnswerDto = {
+  fieldId: string;
+  label: string;
+  value: string;
+};
+
+export type CollectedEvidenceDto = {
+  id: string;
+  label: string;
+  url: string;
+};
+
+export type CollectedSubmissionDto = {
+  id: string;
+  taskId: string;
+  taskUuid: string;
+  templateId: string;
+  templateVersionId: string;
+  templateVersion: number;
+  templateName: string;
+  site: string;
+  location: string;
+  submittedBy: string;
+  source: 'worker' | 'stationed';
+  submittedAt: string;
+  receivedAt: string;
+  reviewStatus: 'pending' | 'approved' | 'rejected';
+  reviewNote?: string;
+  reviewedAt?: string;
+  attemptId: string | null;
+  attemptNumber: number;
+  answers: CollectedAnswerDto[];
+  evidence: CollectedEvidenceDto[];
 };
 
 function taskUnavailable() {
@@ -72,13 +114,267 @@ function answersForStorage(dto: CreateSubmissionDto) {
   });
 }
 
+function readFieldLabels(rawFields: unknown): Map<string, string> {
+  const labels = new Map<string, string>();
+  if (!Array.isArray(rawFields)) return labels;
+
+  for (const item of rawFields) {
+    if (item && typeof item === 'object' && !Array.isArray(item)) {
+      const record = item as Record<string, unknown>;
+      if (typeof record.id === 'string' && typeof record.label === 'string') {
+        labels.set(record.id, record.label);
+      }
+    }
+  }
+  return labels;
+}
+
+function formatAnswerValue(value: unknown): string {
+  if (typeof value === 'boolean') return value ? 'Yes' : 'No';
+  if (typeof value === 'number') return String(value);
+  if (typeof value === 'string') return value;
+  return '';
+}
+
+function mapStoredAnswers(
+  rawAnswers: unknown,
+  fieldLabels: Map<string, string>,
+): CollectedAnswerDto[] {
+  if (!Array.isArray(rawAnswers)) return [];
+  const mapped: CollectedAnswerDto[] = [];
+
+  for (const item of rawAnswers) {
+    if (item && typeof item === 'object' && !Array.isArray(item)) {
+      const record = item as Record<string, unknown>;
+      if (typeof record.fieldId === 'string') {
+        mapped.push({
+          fieldId: record.fieldId,
+          label: fieldLabels.get(record.fieldId) ?? record.fieldId,
+          value: formatAnswerValue(record.value),
+        });
+      }
+    }
+  }
+  return mapped;
+}
+
 @Injectable()
 export class SubmissionsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly tasks: TasksService,
     private readonly templates: TemplatesService,
+    private readonly config: ConfigService,
   ) {}
+
+  resolveReadContext(
+    authenticatedUser?: { userId: string; organizationId: string },
+  ): ManagerReadContext {
+    if (authenticatedUser?.organizationId && authenticatedUser?.userId) {
+      return {
+        organizationId: authenticatedUser.organizationId,
+        userId: authenticatedUser.userId,
+      };
+    }
+
+    const enabled =
+      this.config.get<string>('NODE_ENV') === 'development' &&
+      this.config.get<string>('ENABLE_SUBMISSION_DEV_API') === 'true';
+
+    if (!enabled) {
+      throw new NotFoundException();
+    }
+
+    const organizationId = this.config
+      .get<string>('DEV_ORGANIZATION_ID')
+      ?.trim();
+    const userId = this.config.get<string>('DEV_USER_ID')?.trim();
+
+    if (!organizationId || !userId) {
+      throw new ServiceUnavailableException(
+        'Submission development context is not configured.',
+      );
+    }
+
+    return { organizationId, userId };
+  }
+
+  async findAll(
+    context: ManagerReadContext,
+  ): Promise<{ items: CollectedSubmissionDto[]; total: number }> {
+    const submissions = await this.prisma.submission.findMany({
+      where: { organizationId: context.organizationId },
+      include: {
+        templateVersion: {
+          select: {
+            id: true,
+            templateId: true,
+            version: true,
+            name: true,
+            fields: true,
+          },
+        },
+        attempts: {
+          orderBy: { attemptNumber: 'desc' },
+          take: 1,
+          include: { review: true },
+        },
+      },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    });
+
+    const validTaskUuids = submissions
+      .map((s) => s.taskId)
+      .filter((taskId) => isUUID(taskId));
+
+    const tasks =
+      validTaskUuids.length > 0
+        ? await this.prisma.task.findMany({
+            where: {
+              organizationId: context.organizationId,
+              id: { in: validTaskUuids },
+            },
+            select: {
+              id: true,
+              number: true,
+              site: true,
+              location: true,
+              assigneeType: true,
+            },
+          })
+        : [];
+
+    const taskById = new Map(tasks.map((t) => [t.id.toLowerCase(), t]));
+
+    const items = submissions.map((submission) =>
+      this.toCollectedDto(
+        submission,
+        taskById.get(submission.taskId.toLowerCase()),
+      ),
+    );
+
+    return { items, total: items.length };
+  }
+
+  async findOne(
+    context: ManagerReadContext,
+    id: string,
+  ): Promise<CollectedSubmissionDto> {
+    if (!isUUID(id)) {
+      throw new NotFoundException(`Submission "${id}" was not found.`);
+    }
+
+    const submission = await this.prisma.submission.findFirst({
+      where: { id, organizationId: context.organizationId },
+      include: {
+        templateVersion: {
+          select: {
+            id: true,
+            templateId: true,
+            version: true,
+            name: true,
+            fields: true,
+          },
+        },
+        attempts: {
+          orderBy: { attemptNumber: 'desc' },
+          take: 1,
+          include: { review: true },
+        },
+      },
+    });
+
+    if (!submission) {
+      throw new NotFoundException(`Submission "${id}" was not found.`);
+    }
+
+    const task = isUUID(submission.taskId)
+      ? await this.prisma.task.findFirst({
+          where: {
+            organizationId: context.organizationId,
+            id: submission.taskId,
+          },
+          select: {
+            id: true,
+            number: true,
+            site: true,
+            location: true,
+            assigneeType: true,
+          },
+        })
+      : null;
+
+    return this.toCollectedDto(submission, task ?? undefined);
+  }
+
+  private toCollectedDto(
+    submission: {
+      id: string;
+      taskId: string;
+      templateVersionId: string;
+      createdAt: Date;
+      templateVersion: {
+        id: string;
+        templateId: string;
+        version: number;
+        name: string;
+        fields: unknown;
+      };
+      attempts: Array<{
+        id: string;
+        attemptNumber: number;
+        submittedById: string;
+        answers: unknown;
+        submittedAt: Date;
+        review: {
+          decision: 'APPROVED' | 'REJECTED';
+          note: string;
+          reviewedAt: Date;
+        } | null;
+      }>;
+    },
+    task?: {
+      id: string;
+      number: number;
+      site: string;
+      location: string;
+      assigneeType: 'WORKER' | 'STATIONED_PHONE' | null;
+    },
+  ): CollectedSubmissionDto {
+    const latestAttempt = submission.attempts[0];
+    const review = latestAttempt?.review ?? null;
+    const fieldLabels = readFieldLabels(submission.templateVersion.fields);
+    const timestamp = (
+      latestAttempt?.submittedAt ?? submission.createdAt
+    ).toISOString();
+
+    return {
+      id: submission.id,
+      taskId: task ? `TSK-${1000 + task.number}` : submission.taskId,
+      taskUuid: submission.taskId,
+      templateId: submission.templateVersion.templateId,
+      templateVersionId: submission.templateVersionId,
+      templateVersion: submission.templateVersion.version,
+      templateName: submission.templateVersion.name,
+      site: task?.site ?? 'Unknown site',
+      location: task?.location ?? 'Unknown location',
+      submittedBy: latestAttempt?.submittedById ?? 'Unknown',
+      source: task?.assigneeType === 'STATIONED_PHONE' ? 'stationed' : 'worker',
+      submittedAt: timestamp,
+      receivedAt: timestamp,
+      reviewStatus: review
+        ? review.decision === 'APPROVED'
+          ? 'approved'
+          : 'rejected'
+        : 'pending',
+      reviewNote: review?.note || undefined,
+      reviewedAt: review?.reviewedAt.toISOString(),
+      attemptId: latestAttempt?.id ?? null,
+      attemptNumber: latestAttempt?.attemptNumber ?? 0,
+      answers: mapStoredAnswers(latestAttempt?.answers, fieldLabels),
+      evidence: [],
+    };
+  }
 
   async submit(worker: WorkerContext, dto: CreateSubmissionDto) {
     // CreateSubmissionDto accepts a text task ID. The integrated Task table
