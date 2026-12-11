@@ -18,7 +18,6 @@ import {
 } from '../templates/dto/template-field.dto.js';
 import { TemplatesService } from '../templates/templates.service.js';
 import type { CreateSubmissionDto } from './dto/create-submission.dto.js';
-import type { CreateSubmissionReviewDto } from './dto/create-submission-review.dto.js';
 import { isMatchingAttemptRetry } from './is-matching-attempt-retry.js';
 import { validateSubmissionAnswers } from './validate-submission-answers.js';
 
@@ -306,70 +305,6 @@ export class SubmissionsService {
       : null;
 
     return this.toCollectedDto(submission, task ?? undefined);
-  }
-
-  async reviewSubmission(
-    context: ManagerReadContext,
-    id: string,
-    dto: CreateSubmissionReviewDto,
-  ): Promise<CollectedSubmissionDto> {
-    if (!isUUID(id)) {
-      throw new NotFoundException(`Submission "${id}" was not found.`);
-    }
-
-    const note = dto.note?.trim() ?? '';
-    if (dto.decision === 'REJECTED' && note.length === 0) {
-      throw new BadRequestException(
-        'Enter a reason for rejecting this attempt.',
-      );
-    }
-
-    await this.prisma.$transaction(async (tx) => {
-      const submission = await tx.submission.findFirst({
-        where: { id, organizationId: context.organizationId },
-        include: {
-          attempts: {
-            orderBy: { attemptNumber: 'desc' },
-            take: 1,
-            include: { review: true },
-          },
-        },
-      });
-
-      if (!submission || submission.attempts.length === 0) {
-        throw new NotFoundException(`Submission "${id}" was not found.`);
-      }
-
-      const latestAttempt = submission.attempts[0];
-      if (latestAttempt.review) {
-        throw new ConflictException(
-          'This submission attempt has already been reviewed.',
-        );
-      }
-
-      await tx.submissionReview.create({
-        data: {
-          organizationId: context.organizationId,
-          attemptId: latestAttempt.id,
-          reviewedById: context.userId,
-          decision: dto.decision,
-          note,
-        },
-      });
-
-      if (isUUID(submission.taskId)) {
-        await this.tasks.applyWorkflowEvent(
-          {
-            organizationId: context.organizationId,
-            taskId: submission.taskId,
-            event: dto.decision,
-          },
-          tx,
-        );
-      }
-    });
-
-    return this.findOne(context, id);
   }
 
   private toCollectedDto(

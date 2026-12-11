@@ -1,6 +1,4 @@
 import {
-  BadRequestException,
-  ConflictException,
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
@@ -17,16 +15,19 @@ const TASK_ID = '22222222-2222-4222-8222-222222222222';
 const VER_ID = '33333333-3333-4333-8333-333333333333';
 const ATTEMPT_ID = '44444444-4444-4444-8444-444444444444';
 
-describe('SubmissionsService collected-data read & review', () => {
+describe('SubmissionsService collected-data read endpoints', () => {
   let service: SubmissionsService;
   let envValues: Record<string, string | undefined>;
   let prismaMock: {
-    submission: { findMany: ReturnType<typeof vi.fn>; findFirst: ReturnType<typeof vi.fn> };
-    task: { findMany: ReturnType<typeof vi.fn>; findFirst: ReturnType<typeof vi.fn> };
-    submissionReview: { create: ReturnType<typeof vi.fn> };
-    $transaction: ReturnType<typeof vi.fn>;
+    submission: {
+      findMany: ReturnType<typeof vi.fn>;
+      findFirst: ReturnType<typeof vi.fn>;
+    };
+    task: {
+      findMany: ReturnType<typeof vi.fn>;
+      findFirst: ReturnType<typeof vi.fn>;
+    };
   };
-  let tasksMock: { applyWorkflowEvent: ReturnType<typeof vi.fn> };
 
   const context = {
     organizationId: 'local-demo-org',
@@ -54,21 +55,11 @@ describe('SubmissionsService collected-data read & review', () => {
         findMany: vi.fn(),
         findFirst: vi.fn(),
       },
-      submissionReview: {
-        create: vi.fn(),
-      },
-      $transaction: vi.fn(async (cb: (tx: unknown) => Promise<unknown>) =>
-        cb(prismaMock),
-      ),
-    };
-
-    tasksMock = {
-      applyWorkflowEvent: vi.fn().mockResolvedValue('COMPLETE'),
     };
 
     service = new SubmissionsService(
       prismaMock as unknown as PrismaService,
-      tasksMock as unknown as TasksService,
+      {} as TasksService,
       {} as TemplatesService,
       configMock,
     );
@@ -111,7 +102,7 @@ describe('SubmissionsService collected-data read & review', () => {
       expect(prismaMock.task.findMany).not.toHaveBeenCalled();
     });
 
-    it('maps live submissions with task metadata, field labels, formatted answers, and review status', async () => {
+    it('maps live submissions with task metadata, field labels, and formatted answers', async () => {
       const submittedAt = new Date('2026-12-10T08:00:00.000Z');
       prismaMock.submission.findMany.mockResolvedValue([
         {
@@ -133,7 +124,7 @@ describe('SubmissionsService collected-data read & review', () => {
             {
               id: ATTEMPT_ID,
               attemptNumber: 1,
-              submittedById: 'worker-demo-kavindu',
+              submittedById: 'demo-worker-kavindu',
               answers: [
                 { fieldId: 'f-temp', value: 82 },
                 { fieldId: 'f-clear', value: true },
@@ -166,7 +157,7 @@ describe('SubmissionsService collected-data read & review', () => {
         templateVersion: 2,
         site: 'Colombo',
         location: 'Dock A',
-        submittedBy: 'worker-demo-kavindu',
+        submittedBy: 'demo-worker-kavindu',
         source: 'worker',
         reviewStatus: 'pending',
         answers: [
@@ -183,110 +174,6 @@ describe('SubmissionsService collected-data read & review', () => {
       await expect(service.findOne(context, 'not-a-uuid')).rejects.toThrow(
         NotFoundException,
       );
-    });
-  });
-
-  describe('reviewSubmission', () => {
-    it('throws BadRequestException when rejecting without a note', async () => {
-      await expect(
-        service.reviewSubmission(context, SUB_ID, {
-          decision: 'REJECTED',
-          note: '   ',
-        }),
-      ).rejects.toThrow(BadRequestException);
-    });
-
-    it('throws ConflictException when latest attempt was already reviewed', async () => {
-      prismaMock.submission.findFirst.mockResolvedValue({
-        id: SUB_ID,
-        taskId: TASK_ID,
-        attempts: [
-          {
-            id: ATTEMPT_ID,
-            attemptNumber: 1,
-            review: { decision: 'APPROVED', note: '', reviewedAt: new Date() },
-          },
-        ],
-      });
-
-      await expect(
-        service.reviewSubmission(context, SUB_ID, {
-          decision: 'APPROVED',
-          note: 'Looks good',
-        }),
-      ).rejects.toThrow(ConflictException);
-    });
-
-    it('creates review and updates task workflow atomically on approve', async () => {
-      const reviewedAt = new Date('2026-12-10T09:00:00.000Z');
-      const submittedAt = new Date('2026-12-10T08:00:00.000Z');
-
-      prismaMock.submission.findFirst
-        .mockResolvedValueOnce({
-          id: SUB_ID,
-          taskId: TASK_ID,
-          attempts: [{ id: ATTEMPT_ID, attemptNumber: 1, review: null }],
-        })
-        .mockResolvedValueOnce({
-          id: SUB_ID,
-          taskId: TASK_ID,
-          templateVersionId: VER_ID,
-          createdAt: submittedAt,
-          templateVersion: {
-            id: VER_ID,
-            templateId: 'tpl-1',
-            version: 1,
-            name: 'Safety check',
-            fields: [],
-          },
-          attempts: [
-            {
-              id: ATTEMPT_ID,
-              attemptNumber: 1,
-              submittedById: 'worker-demo-kavindu',
-              answers: [],
-              submittedAt,
-              review: {
-                decision: 'APPROVED',
-                note: 'Verified',
-                reviewedAt,
-              },
-            },
-          ],
-        });
-
-      prismaMock.task.findFirst.mockResolvedValue({
-        id: TASK_ID,
-        number: 5,
-        site: 'Gampaha',
-        location: 'Bay 1',
-        assigneeType: 'WORKER',
-      });
-
-      const updated = await service.reviewSubmission(context, SUB_ID, {
-        decision: 'APPROVED',
-        note: 'Verified',
-      });
-
-      expect(prismaMock.submissionReview.create).toHaveBeenCalledWith({
-        data: {
-          organizationId: context.organizationId,
-          attemptId: ATTEMPT_ID,
-          reviewedById: context.userId,
-          decision: 'APPROVED',
-          note: 'Verified',
-        },
-      });
-      expect(tasksMock.applyWorkflowEvent).toHaveBeenCalledWith(
-        {
-          organizationId: context.organizationId,
-          taskId: TASK_ID,
-          event: 'APPROVED',
-        },
-        prismaMock,
-      );
-      expect(updated.reviewStatus).toBe('approved');
-      expect(updated.reviewNote).toBe('Verified');
     });
   });
 });
