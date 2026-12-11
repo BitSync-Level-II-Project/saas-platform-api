@@ -18,7 +18,7 @@ export class LocationsService {
   private getDevelopmentContext() {
     const enabled =
       this.config.get<string>('NODE_ENV') === 'development' &&
-      this.config.get<string>('ENABLE_WAREHOUSE_DEV_API') === 'true';
+      this.config.get<string>('ENABLE_SITE_DEV_API') === 'true';
 
     if (!enabled) {
       throw new NotFoundException();
@@ -34,43 +34,43 @@ export class LocationsService {
 
     if (!organizationId || !userId) {
       throw new ServiceUnavailableException(
-        'Warehouse development context is not configured.',
+        'Site development context is not configured.',
       );
     }
 
     return { organizationId, userId };
   }
 
-  private async assertWarehouseExists(
-    warehouseId: string,
+  private async assertSiteExists(
+    siteId: string,
     organizationId: string,
   ) {
-    const warehouse = await this.prisma.warehouse.findUnique({
+    const site = await this.prisma.site.findUnique({
       where: {
         id_organizationId: {
-          id: warehouseId,
+          id: siteId,
           organizationId,
         },
       },
     });
 
-    if (!warehouse) {
+    if (!site) {
       throw new NotFoundException(
-        `Warehouse with ID "${warehouseId}" not found.`,
+        `Site with ID "${siteId}" not found.`,
       );
     }
 
-    return warehouse;
+    return site;
   }
 
-  // 1. Get all locations for a specific warehouse
-  async findAll(warehouseId: string) {
+  // 1. Get all locations for a specific site
+  async findAll(siteId: string) {
     const context = this.getDevelopmentContext();
-    await this.assertWarehouseExists(warehouseId, context.organizationId);
+    await this.assertSiteExists(siteId, context.organizationId);
 
     const locations = await this.prisma.location.findMany({
       where: {
-        warehouseId,
+        siteId,
         organizationId: context.organizationId,
       },
       orderBy: { createdAt: 'desc' },
@@ -78,7 +78,7 @@ export class LocationsService {
 
     return locations.map((loc) => ({
       id: loc.id,
-      warehouseId: loc.warehouseId,
+      siteId: loc.siteId,
       name: loc.name,
       description: loc.description ?? '',
       assignedWork: loc.assignedWork,
@@ -88,28 +88,28 @@ export class LocationsService {
     }));
   }
 
-  // 2. Get a single location by ID within a warehouse
-  async findOne(warehouseId: string, id: string) {
+  // 2. Get a single location by ID within a site
+  async findOne(siteId: string, id: string) {
     const context = this.getDevelopmentContext();
-    await this.assertWarehouseExists(warehouseId, context.organizationId);
+    await this.assertSiteExists(siteId, context.organizationId);
 
     const location = await this.prisma.location.findFirst({
       where: {
         id,
-        warehouseId,
+        siteId,
         organizationId: context.organizationId,
       },
     });
 
     if (!location) {
       throw new NotFoundException(
-        `Location with ID "${id}" not found in this warehouse.`,
+        `Location with ID "${id}" not found in this site.`,
       );
     }
 
     return {
       id: location.id,
-      warehouseId: location.warehouseId,
+      siteId: location.siteId,
       name: location.name,
       description: location.description ?? '',
       assignedWork: location.assignedWork,
@@ -120,14 +120,14 @@ export class LocationsService {
     };
   }
 
-  // 3. Create a new location under a warehouse
-  async create(warehouseId: string, dto: CreateLocationDto) {
+  // 3. Create a new location under a site
+  async create(siteId: string, dto: CreateLocationDto) {
     const context = this.getDevelopmentContext();
-    await this.assertWarehouseExists(warehouseId, context.organizationId);
+    await this.assertSiteExists(siteId, context.organizationId);
 
     const location = await this.prisma.location.create({
       data: {
-        warehouseId,
+        siteId,
         organizationId: context.organizationId,
         name: dto.name.trim(),
         description:
@@ -142,7 +142,7 @@ export class LocationsService {
 
     return {
       id: location.id,
-      warehouseId: location.warehouseId,
+      siteId: location.siteId,
       name: location.name,
       description: location.description ?? '',
       assignedWork: location.assignedWork,
@@ -154,21 +154,21 @@ export class LocationsService {
   }
 
   // 4. Update an existing location
-  async update(warehouseId: string, id: string, dto: UpdateLocationDto) {
+  async update(siteId: string, id: string, dto: UpdateLocationDto) {
     const context = this.getDevelopmentContext();
-    await this.assertWarehouseExists(warehouseId, context.organizationId);
+    await this.assertSiteExists(siteId, context.organizationId);
 
     const existing = await this.prisma.location.findFirst({
       where: {
         id,
-        warehouseId,
+        siteId,
         organizationId: context.organizationId,
       },
     });
 
     if (!existing) {
       throw new NotFoundException(
-        `Location with ID "${id}" not found in this warehouse.`,
+        `Location with ID "${id}" not found in this site.`,
       );
     }
 
@@ -203,7 +203,7 @@ export class LocationsService {
 
     return {
       id: updated.id,
-      warehouseId: updated.warehouseId,
+      siteId: updated.siteId,
       name: updated.name,
       description: updated.description ?? '',
       assignedWork: updated.assignedWork,
@@ -215,21 +215,21 @@ export class LocationsService {
   }
 
   // 5. Delete a location
-  async remove(warehouseId: string, id: string) {
+  async remove(siteId: string, id: string) {
     const context = this.getDevelopmentContext();
-    await this.assertWarehouseExists(warehouseId, context.organizationId);
+    await this.assertSiteExists(siteId, context.organizationId);
 
     const existing = await this.prisma.location.findFirst({
       where: {
         id,
-        warehouseId,
+        siteId,
         organizationId: context.organizationId,
       },
     });
 
     if (!existing) {
       throw new NotFoundException(
-        `Location with ID "${id}" not found in this warehouse.`,
+        `Location with ID "${id}" not found in this site.`,
       );
     }
 

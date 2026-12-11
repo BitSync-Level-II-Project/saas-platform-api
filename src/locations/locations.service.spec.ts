@@ -12,7 +12,7 @@ describe('LocationsService', () => {
   let configService: Partial<ConfigService>;
   let prismaService: any;
 
-  const mockWarehouseId = 'a123b456-c789-4012-d345-e67890abcdef';
+  const mockSiteId = 'a123b456-c789-4012-d345-e67890abcdef';
   const mockLocationId = 'b234c567-d890-4123-e456-f78901bcdefa';
 
   beforeEach(() => {
@@ -21,7 +21,7 @@ describe('LocationsService', () => {
         switch (key) {
           case 'NODE_ENV':
             return 'development';
-          case 'ENABLE_WAREHOUSE_DEV_API':
+          case 'ENABLE_SITE_DEV_API':
             return 'true';
           case 'DEV_ORGANIZATION_ID':
             return 'local-demo-org';
@@ -34,7 +34,7 @@ describe('LocationsService', () => {
     };
 
     prismaService = {
-      warehouse: {
+      site: {
         findUnique: vi.fn(),
       },
       location: {
@@ -56,23 +56,23 @@ describe('LocationsService', () => {
     it('should throw NotFoundException if NODE_ENV is not development', async () => {
       vi.spyOn(configService, 'get').mockImplementation((key: string) => {
         if (key === 'NODE_ENV') return 'production';
-        if (key === 'ENABLE_WAREHOUSE_DEV_API') return 'true';
+        if (key === 'ENABLE_SITE_DEV_API') return 'true';
         return 'test';
       });
 
-      await expect(service.findAll(mockWarehouseId)).rejects.toThrow(
+      await expect(service.findAll(mockSiteId)).rejects.toThrow(
         NotFoundException,
       );
     });
 
-    it('should throw NotFoundException if ENABLE_WAREHOUSE_DEV_API is not true', async () => {
+    it('should throw NotFoundException if ENABLE_SITE_DEV_API is not true', async () => {
       vi.spyOn(configService, 'get').mockImplementation((key: string) => {
         if (key === 'NODE_ENV') return 'development';
-        if (key === 'ENABLE_WAREHOUSE_DEV_API') return 'false';
+        if (key === 'ENABLE_SITE_DEV_API') return 'false';
         return 'test';
       });
 
-      await expect(service.findAll(mockWarehouseId)).rejects.toThrow(
+      await expect(service.findAll(mockSiteId)).rejects.toThrow(
         NotFoundException,
       );
     });
@@ -80,28 +80,28 @@ describe('LocationsService', () => {
     it('should throw ServiceUnavailableException if DEV_ORGANIZATION_ID is missing', async () => {
       vi.spyOn(configService, 'get').mockImplementation((key: string) => {
         if (key === 'NODE_ENV') return 'development';
-        if (key === 'ENABLE_WAREHOUSE_DEV_API') return 'true';
+        if (key === 'ENABLE_SITE_DEV_API') return 'true';
         if (key === 'DEV_USER_ID') return 'user-1';
         return '';
       });
 
-      await expect(service.findAll(mockWarehouseId)).rejects.toThrow(
+      await expect(service.findAll(mockSiteId)).rejects.toThrow(
         ServiceUnavailableException,
       );
     });
   });
 
-  describe('Parent warehouse verification (assertWarehouseExists)', () => {
-    it('should throw NotFoundException when target warehouse does not exist', async () => {
-      prismaService.warehouse.findUnique.mockResolvedValue(null);
+  describe('Parent site verification (assertSiteExists)', () => {
+    it('should throw NotFoundException when target site does not exist', async () => {
+      prismaService.site.findUnique.mockResolvedValue(null);
 
-      await expect(service.findAll(mockWarehouseId)).rejects.toThrow(
+      await expect(service.findAll(mockSiteId)).rejects.toThrow(
         NotFoundException,
       );
-      expect(prismaService.warehouse.findUnique).toHaveBeenCalledWith({
+      expect(prismaService.site.findUnique).toHaveBeenCalledWith({
         where: {
           id_organizationId: {
-            id: mockWarehouseId,
+            id: mockSiteId,
             organizationId: 'local-demo-org',
           },
         },
@@ -111,20 +111,20 @@ describe('LocationsService', () => {
 
   describe('CRUD Operations', () => {
     beforeEach(() => {
-      // Default: warehouse exists
-      prismaService.warehouse.findUnique.mockResolvedValue({
-        id: mockWarehouseId,
+      // Default: site exists
+      prismaService.site.findUnique.mockResolvedValue({
+        id: mockSiteId,
         organizationId: 'local-demo-org',
-        name: 'Colombo Main Warehouse',
+        name: 'Colombo Main Site',
       });
     });
 
-    it('findAll: should return mapped locations for valid warehouse', async () => {
+    it('findAll: should return mapped locations for valid site', async () => {
       const now = new Date();
       prismaService.location.findMany.mockResolvedValue([
         {
           id: mockLocationId,
-          warehouseId: mockWarehouseId,
+          siteId: mockSiteId,
           organizationId: 'local-demo-org',
           name: 'Dock 1',
           description: 'Loading bay dock',
@@ -135,12 +135,12 @@ describe('LocationsService', () => {
         },
       ]);
 
-      const result = await service.findAll(mockWarehouseId);
+      const result = await service.findAll(mockSiteId);
 
       expect(result).toHaveLength(1);
       expect(result[0]).toEqual({
         id: mockLocationId,
-        warehouseId: mockWarehouseId,
+        siteId: mockSiteId,
         name: 'Dock 1',
         description: 'Loading bay dock',
         assignedWork: '2 tasks',
@@ -150,7 +150,7 @@ describe('LocationsService', () => {
       });
       expect(prismaService.location.findMany).toHaveBeenCalledWith({
         where: {
-          warehouseId: mockWarehouseId,
+          siteId: mockSiteId,
           organizationId: 'local-demo-org',
         },
         orderBy: { createdAt: 'desc' },
@@ -161,7 +161,7 @@ describe('LocationsService', () => {
       const now = new Date();
       prismaService.location.findFirst.mockResolvedValue({
         id: mockLocationId,
-        warehouseId: mockWarehouseId,
+        siteId: mockSiteId,
         organizationId: 'local-demo-org',
         name: 'Dock 1',
         description: 'Loading bay dock',
@@ -171,18 +171,18 @@ describe('LocationsService', () => {
         updatedAt: now,
       });
 
-      const result = await service.findOne(mockWarehouseId, mockLocationId);
+      const result = await service.findOne(mockSiteId, mockLocationId);
 
       expect(result.id).toBe(mockLocationId);
       expect(result.name).toBe('Dock 1');
       expect(result.status).toBe('Active');
     });
 
-    it('findOne: should throw NotFoundException when location not found in warehouse', async () => {
+    it('findOne: should throw NotFoundException when location not found in site', async () => {
       prismaService.location.findFirst.mockResolvedValue(null);
 
       await expect(
-        service.findOne(mockWarehouseId, mockLocationId),
+        service.findOne(mockSiteId, mockLocationId),
       ).rejects.toThrow(NotFoundException);
     });
 
@@ -190,7 +190,7 @@ describe('LocationsService', () => {
       const now = new Date();
       prismaService.location.create.mockResolvedValue({
         id: mockLocationId,
-        warehouseId: mockWarehouseId,
+        siteId: mockSiteId,
         organizationId: 'local-demo-org',
         name: 'Aisle 3',
         description: 'Dry goods storage',
@@ -200,14 +200,14 @@ describe('LocationsService', () => {
         updatedAt: now,
       });
 
-      const result = await service.create(mockWarehouseId, {
+      const result = await service.create(mockSiteId, {
         name: '   Aisle 3   ',
         description: '   Dry goods storage   ',
       });
 
       expect(prismaService.location.create).toHaveBeenCalledWith({
         data: {
-          warehouseId: mockWarehouseId,
+          siteId: mockSiteId,
           organizationId: 'local-demo-org',
           name: 'Aisle 3',
           description: 'Dry goods storage',
@@ -223,14 +223,14 @@ describe('LocationsService', () => {
       const now = new Date();
       prismaService.location.findFirst.mockResolvedValue({
         id: mockLocationId,
-        warehouseId: mockWarehouseId,
+        siteId: mockSiteId,
         organizationId: 'local-demo-org',
         name: 'Old Name',
       });
 
       prismaService.location.update.mockResolvedValue({
         id: mockLocationId,
-        warehouseId: mockWarehouseId,
+        siteId: mockSiteId,
         organizationId: 'local-demo-org',
         name: 'New Name',
         description: '',
@@ -240,7 +240,7 @@ describe('LocationsService', () => {
         updatedAt: now,
       });
 
-      const result = await service.update(mockWarehouseId, mockLocationId, {
+      const result = await service.update(mockSiteId, mockLocationId, {
         name: '  New Name  ',
         status: 'INACTIVE' as any,
       });
@@ -264,12 +264,12 @@ describe('LocationsService', () => {
     it('remove: should delete location when it exists', async () => {
       prismaService.location.findFirst.mockResolvedValue({
         id: mockLocationId,
-        warehouseId: mockWarehouseId,
+        siteId: mockSiteId,
         organizationId: 'local-demo-org',
       });
       prismaService.location.delete.mockResolvedValue({});
 
-      const result = await service.remove(mockWarehouseId, mockLocationId);
+      const result = await service.remove(mockSiteId, mockLocationId);
 
       expect(prismaService.location.delete).toHaveBeenCalledWith({
         where: {

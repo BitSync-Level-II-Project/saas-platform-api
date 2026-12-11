@@ -64,7 +64,7 @@
         "url": "{{baseUrl}}/templates",
         "body": {
           "mode": "raw",
-          "raw": "{\n  \"name\": \"{{siteTraceTemplateName}}\",\n  \"description\": \"Template status filtering verification\",\n  \"industry\": \"Logistics\",\n  \"process\": \"Inspection\",\n  \"warehouse\": \"colombo\"\n}",
+          "raw": "{\n  \"name\": \"{{siteTraceTemplateName}}\",\n  \"description\": \"Template status filtering verification\",\n  \"industry\": \"Logistics\",\n  \"process\": \"Inspection\",\n  \"site\": \"colombo\"\n}",
           "options": {
             "raw": {
               "language": "json"
@@ -308,7 +308,7 @@
         "url": "{{baseUrl}}/templates/{{siteTraceTemplateId}}",
         "body": {
           "mode": "raw",
-          "raw": "{\n  \"expectedRevision\": {{siteTraceRevision}},\n  \"details\": {\n    \"name\": \"{{siteTraceTemplateName}}\",\n    \"description\": \"Template status filtering verification\",\n    \"industry\": \"Logistics\",\n    \"process\": \"Inspection\",\n    \"warehouse\": \"colombo\"\n  },\n  \"fields\": [\n    {\n      \"id\": \"inspection-note\",\n      \"type\": \"short-text\",\n      \"label\": \"Inspection note\",\n      \"required\": true\n    }\n  ]\n}",
+          "raw": "{\n  \"expectedRevision\": {{siteTraceRevision}},\n  \"details\": {\n    \"name\": \"{{siteTraceTemplateName}}\",\n    \"description\": \"Template status filtering verification\",\n    \"industry\": \"Logistics\",\n    \"process\": \"Inspection\",\n    \"site\": \"colombo\"\n  },\n  \"fields\": [\n    {\n      \"id\": \"inspection-note\",\n      \"type\": \"short-text\",\n      \"label\": \"Inspection note\",\n      \"required\": true\n    }\n  ]\n}",
           "options": {
             "raw": {
               "language": "json"
@@ -344,7 +344,7 @@
         "url": "{{baseUrl}}/templates/{{siteTraceTemplateId}}",
         "body": {
           "mode": "raw",
-          "raw": "{\n  \"expectedRevision\": {{siteTraceStaleRevision}},\n  \"details\": {\n    \"name\": \"{{siteTraceTemplateName}}\",\n    \"description\": \"Template status filtering verification\",\n    \"industry\": \"Logistics\",\n    \"process\": \"Inspection\",\n    \"warehouse\": \"colombo\"\n  },\n  \"fields\": [\n    {\n      \"id\": \"inspection-note\",\n      \"type\": \"short-text\",\n      \"label\": \"Inspection note\",\n      \"required\": true\n    }\n  ]\n}",
+          "raw": "{\n  \"expectedRevision\": {{siteTraceStaleRevision}},\n  \"details\": {\n    \"name\": \"{{siteTraceTemplateName}}\",\n    \"description\": \"Template status filtering verification\",\n    \"industry\": \"Logistics\",\n    \"process\": \"Inspection\",\n    \"site\": \"colombo\"\n  },\n  \"fields\": [\n    {\n      \"id\": \"inspection-note\",\n      \"type\": \"short-text\",\n      \"label\": \"Inspection note\",\n      \"required\": true\n    }\n  ]\n}",
           "options": {
             "raw": {
               "language": "json"
@@ -510,7 +510,7 @@
         "url": "{{baseUrl}}/templates/{{siteTraceTemplateId}}",
         "body": {
           "mode": "raw",
-          "raw": "{\n  \"expectedRevision\": {{siteTraceRevision}},\n  \"details\": {\n    \"name\": \"{{siteTraceTemplateName}}\",\n    \"description\": \"Template status filtering verification\",\n    \"industry\": \"Logistics\",\n    \"process\": \"Inspection\",\n    \"warehouse\": \"colombo\"\n  },\n  \"fields\": [\n    {\n      \"id\": \"inspection-note\",\n      \"type\": \"short-text\",\n      \"label\": \"Inspection note\",\n      \"required\": true\n    }\n  ]\n}",
+          "raw": "{\n  \"expectedRevision\": {{siteTraceRevision}},\n  \"details\": {\n    \"name\": \"{{siteTraceTemplateName}}\",\n    \"description\": \"Template status filtering verification\",\n    \"industry\": \"Logistics\",\n    \"process\": \"Inspection\",\n    \"site\": \"colombo\"\n  },\n  \"fields\": [\n    {\n      \"id\": \"inspection-note\",\n      \"type\": \"short-text\",\n      \"label\": \"Inspection note\",\n      \"required\": true\n    }\n  ]\n}",
           "options": {
             "raw": {
               "language": "json"

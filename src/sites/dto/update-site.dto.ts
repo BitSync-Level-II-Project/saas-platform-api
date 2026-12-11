@@ -8,7 +8,7 @@ import {
 } from 'class-validator';
 import { SiteStatus } from '../../generated/prisma/enums.js';
 
-export class UpdateWarehouseDto {
+export class UpdateSiteDto {
   @ValidateIf((_, value) => value !== undefined)
   @Transform(({ value }: { value: unknown }) =>
     typeof value === 'string' ? value.trim() : value,

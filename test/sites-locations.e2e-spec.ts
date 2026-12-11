@@ -9,18 +9,18 @@ import { AppModule } from '../src/app.module.js';
 import { configureApp } from '../src/configure-app.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 
-const warehouseBase = '/api/v1/warehouses';
-const organizationId = `e2e-wh-${randomUUID()}`;
-const otherOrganizationId = `e2e-wh-other-${randomUUID()}`;
+const siteBase = '/api/v1/sites';
+const organizationId = `e2e-site-${randomUUID()}`;
+const otherOrganizationId = `e2e-site-other-${randomUUID()}`;
 
 const context = {
   NODE_ENV: 'development',
-  ENABLE_WAREHOUSE_DEV_API: 'true',
+  ENABLE_SITE_DEV_API: 'true',
   DEV_ORGANIZATION_ID: organizationId,
   DEV_USER_ID: 'e2e-manager',
 };
 
-const warehouseFixture = {
+const siteFixture = {
   name: 'QA Regional Distribution Center',
   city: 'Colombo, Sri Lanka',
   address: '100 Port Access Road',
@@ -33,7 +33,7 @@ const locationFixture = {
   status: 'Active',
 };
 
-describe('Warehouse & Location API E2E (PostgreSQL)', () => {
+describe('Site & Location API E2E (PostgreSQL)', () => {
   let app: INestApplication<Server>;
   let prisma: PrismaService;
 
@@ -57,7 +57,7 @@ describe('Warehouse & Location API E2E (PostgreSQL)', () => {
         };
         await prisma.$transaction([
           prisma.location.deleteMany({ where }),
-          prisma.warehouse.deleteMany({ where }),
+          prisma.site.deleteMany({ where }),
         ]);
       }
     } finally {
@@ -67,29 +67,29 @@ describe('Warehouse & Location API E2E (PostgreSQL)', () => {
 
   const api = () => request(app.getHttpServer());
 
-  describe('Warehouse CRUD operations', () => {
-    let createdWarehouseId: string;
+  describe('Site CRUD operations', () => {
+    let createdSiteId: string;
 
-    it('POST /warehouses creates a new warehouse with locations: 0', async () => {
+    it('POST /sites creates a new site with locations: 0', async () => {
       const res = await api()
-        .post(warehouseBase)
-        .send(warehouseFixture)
+        .post(siteBase)
+        .send(siteFixture)
         .expect(201);
 
       expect(res.body).toMatchObject({
-        name: warehouseFixture.name,
-        city: warehouseFixture.city,
-        address: warehouseFixture.address,
-        supervisor: warehouseFixture.supervisor,
+        name: siteFixture.name,
+        city: siteFixture.city,
+        address: siteFixture.address,
+        supervisor: siteFixture.supervisor,
         status: 'Active',
       });
       expect(res.body.id).toBeDefined();
-      createdWarehouseId = res.body.id;
+      createdSiteId = res.body.id;
     });
 
-    it('POST /warehouses rejects blank name or missing fields with 400', async () => {
+    it('POST /sites rejects blank name or missing fields with 400', async () => {
       await api()
-        .post(warehouseBase)
+        .post(siteBase)
         .send({
           name: '   ',
           city: 'Colombo',
@@ -97,7 +97,7 @@ describe('Warehouse & Location API E2E (PostgreSQL)', () => {
         .expect(400);
 
       await api()
-        .post(warehouseBase)
+        .post(siteBase)
         .send({
           name: 'Valid Name',
           // city is required
@@ -105,45 +105,45 @@ describe('Warehouse & Location API E2E (PostgreSQL)', () => {
         .expect(400);
     });
 
-    it('GET /warehouses returns list with live aggregated locations count', async () => {
-      const res = await api().get(warehouseBase).expect(200);
+    it('GET /sites returns list with live aggregated locations count', async () => {
+      const res = await api().get(siteBase).expect(200);
 
       expect(res.body.items).toBeDefined();
       expect(Array.isArray(res.body.items)).toBe(true);
 
       const found = res.body.items.find(
-        (w: { id: string }) => w.id === createdWarehouseId,
+        (s: { id: string }) => s.id === createdSiteId,
       );
       expect(found).toBeDefined();
       expect(found.locations).toBe(0);
     });
 
-    it('GET /warehouses/:id returns single warehouse with locations count', async () => {
+    it('GET /sites/:id returns single site with locations count', async () => {
       const res = await api()
-        .get(`${warehouseBase}/${createdWarehouseId}`)
+        .get(`${siteBase}/${createdSiteId}`)
         .expect(200);
 
-      expect(res.body.id).toBe(createdWarehouseId);
-      expect(res.body.name).toBe(warehouseFixture.name);
+      expect(res.body.id).toBe(createdSiteId);
+      expect(res.body.name).toBe(siteFixture.name);
       expect(res.body.locations).toBe(0);
     });
 
-    it('GET /warehouses/:id validates UUID and returns 400 for malformed IDs', async () => {
-      await api().get(`${warehouseBase}/not-a-valid-uuid`).expect(400);
+    it('GET /sites/:id validates UUID and returns 400 for malformed IDs', async () => {
+      await api().get(`${siteBase}/not-a-valid-uuid`).expect(400);
     });
 
-    it('GET /warehouses/:id returns 404 for non-existent UUID', async () => {
-      await api().get(`${warehouseBase}/${randomUUID()}`).expect(404);
+    it('GET /sites/:id returns 404 for non-existent UUID', async () => {
+      await api().get(`${siteBase}/${randomUUID()}`).expect(404);
     });
 
-    it('PATCH /warehouses/:id updates warehouse fields', async () => {
+    it('PATCH /sites/:id updates site fields', async () => {
       const updatedData = {
         name: 'QA Regional Distribution Hub (Updated)',
         supervisor: 'Sunil Weerasinghe',
       };
 
       const res = await api()
-        .patch(`${warehouseBase}/${createdWarehouseId}`)
+        .patch(`${siteBase}/${createdSiteId}`)
         .send(updatedData)
         .expect(200);
 
@@ -153,24 +153,24 @@ describe('Warehouse & Location API E2E (PostgreSQL)', () => {
   });
 
   describe('Location Sub-Resource CRUD & Live Count Aggregation', () => {
-    let parentWarehouseId: string;
+    let parentSiteId: string;
     let createdLocationId: string;
 
     beforeAll(async () => {
       const res = await api()
-        .post(warehouseBase)
+        .post(siteBase)
         .send({
-          name: 'Location Testing Warehouse',
+          name: 'Location Testing Site',
           city: 'Gampaha',
           supervisor: 'Kamal Silva',
         })
         .expect(201);
-      parentWarehouseId = res.body.id;
+      parentSiteId = res.body.id;
     });
 
-    it('POST /warehouses/:warehouseId/locations creates a new location', async () => {
+    it('POST /sites/:siteId/locations creates a new location', async () => {
       const res = await api()
-        .post(`${warehouseBase}/${parentWarehouseId}/locations`)
+        .post(`${siteBase}/${parentSiteId}/locations`)
         .send(locationFixture)
         .expect(201);
 
@@ -178,15 +178,15 @@ describe('Warehouse & Location API E2E (PostgreSQL)', () => {
         name: locationFixture.name,
         description: locationFixture.description,
         status: locationFixture.status,
-        warehouseId: parentWarehouseId,
+        siteId: parentSiteId,
       });
       expect(res.body.id).toBeDefined();
       createdLocationId = res.body.id;
     });
 
-    it('POST /warehouses/:warehouseId/locations rejects blank name with 400', async () => {
+    it('POST /sites/:siteId/locations rejects blank name with 400', async () => {
       await api()
-        .post(`${warehouseBase}/${parentWarehouseId}/locations`)
+        .post(`${siteBase}/${parentSiteId}/locations`)
         .send({
           name: '   ',
           description: 'Empty name test',
@@ -194,26 +194,26 @@ describe('Warehouse & Location API E2E (PostgreSQL)', () => {
         .expect(400);
     });
 
-    it('POST /warehouses/:warehouseId/locations returns 404 for non-existent parent warehouse', async () => {
+    it('POST /sites/:siteId/locations returns 404 for non-existent parent site', async () => {
       await api()
-        .post(`${warehouseBase}/${randomUUID()}/locations`)
+        .post(`${siteBase}/${randomUUID()}/locations`)
         .send(locationFixture)
         .expect(404);
     });
 
-    it('GET /warehouses now reflects locations: 1 dynamically from DB', async () => {
-      const res = await api().get(warehouseBase).expect(200);
+    it('GET /sites now reflects locations: 1 dynamically from DB', async () => {
+      const res = await api().get(siteBase).expect(200);
 
-      const warehouse = res.body.items.find(
-        (w: { id: string }) => w.id === parentWarehouseId,
+      const site = res.body.items.find(
+        (s: { id: string }) => s.id === parentSiteId,
       );
-      expect(warehouse).toBeDefined();
-      expect(warehouse.locations).toBe(1);
+      expect(site).toBeDefined();
+      expect(site.locations).toBe(1);
     });
 
-    it('GET /warehouses/:warehouseId/locations returns array containing the location', async () => {
+    it('GET /sites/:siteId/locations returns array containing the location', async () => {
       const res = await api()
-        .get(`${warehouseBase}/${parentWarehouseId}/locations`)
+        .get(`${siteBase}/${parentSiteId}/locations`)
         .expect(200);
 
       expect(Array.isArray(res.body)).toBe(true);
@@ -226,19 +226,19 @@ describe('Warehouse & Location API E2E (PostgreSQL)', () => {
       expect(found.name).toBe(locationFixture.name);
     });
 
-    it('GET /warehouses/:warehouseId/locations/:id returns specific location details', async () => {
+    it('GET /sites/:siteId/locations/:id returns specific location details', async () => {
       const res = await api()
-        .get(`${warehouseBase}/${parentWarehouseId}/locations/${createdLocationId}`)
+        .get(`${siteBase}/${parentSiteId}/locations/${createdLocationId}`)
         .expect(200);
 
       expect(res.body.id).toBe(createdLocationId);
       expect(res.body.name).toBe(locationFixture.name);
     });
 
-    it('PATCH /warehouses/:warehouseId/locations/:id updates location', async () => {
+    it('PATCH /sites/:siteId/locations/:id updates location', async () => {
       const res = await api()
         .patch(
-          `${warehouseBase}/${parentWarehouseId}/locations/${createdLocationId}`,
+          `${siteBase}/${parentSiteId}/locations/${createdLocationId}`,
         )
         .send({
           name: 'Zone A - Cold Storage (Renamed)',
@@ -250,53 +250,53 @@ describe('Warehouse & Location API E2E (PostgreSQL)', () => {
       expect(res.body.status).toBe('Inactive');
     });
 
-    it('DELETE /warehouses/:warehouseId/locations/:id deletes location and decrements count', async () => {
+    it('DELETE /sites/:siteId/locations/:id deletes location and decrements count', async () => {
       await api()
         .delete(
-          `${warehouseBase}/${parentWarehouseId}/locations/${createdLocationId}`,
+          `${siteBase}/${parentSiteId}/locations/${createdLocationId}`,
         )
         .expect(200);
 
       // Verify location is no longer retrieved
       await api()
         .get(
-          `${warehouseBase}/${parentWarehouseId}/locations/${createdLocationId}`,
+          `${siteBase}/${parentSiteId}/locations/${createdLocationId}`,
         )
         .expect(404);
 
-      // Verify parent warehouse locations count dropped back to 0
-      const warehouseRes = await api()
-        .get(`${warehouseBase}/${parentWarehouseId}`)
+      // Verify parent site locations count dropped back to 0
+      const siteRes = await api()
+        .get(`${siteBase}/${parentSiteId}`)
         .expect(200);
-      expect(warehouseRes.body.locations).toBe(0);
+      expect(siteRes.body.locations).toBe(0);
     });
   });
 
   describe('Database Cascade Deletion', () => {
-    it('deleting parent warehouse cascades and deletes all child locations', async () => {
-      // 1. Create warehouse
-      const whRes = await api()
-        .post(warehouseBase)
+    it('deleting parent site cascades and deletes all child locations', async () => {
+      // 1. Create site
+      const siteRes = await api()
+        .post(siteBase)
         .send({
-          name: 'Cascade Test Warehouse',
+          name: 'Cascade Test Site',
           city: 'Kandy',
           supervisor: 'Anura Bandara',
         })
         .expect(201);
-      const whId = whRes.body.id;
+      const siteId = siteRes.body.id;
 
       // 2. Create 2 locations under it
       const loc1Res = await api()
-        .post(`${warehouseBase}/${whId}/locations`)
+        .post(`${siteBase}/${siteId}/locations`)
         .send({ name: 'Bay 1' })
         .expect(201);
       const loc2Res = await api()
-        .post(`${warehouseBase}/${whId}/locations`)
+        .post(`${siteBase}/${siteId}/locations`)
         .send({ name: 'Bay 2' })
         .expect(201);
 
-      // 3. Delete parent warehouse
-      await api().delete(`${warehouseBase}/${whId}`).expect(200);
+      // 3. Delete parent site
+      await api().delete(`${siteBase}/${siteId}`).expect(200);
 
       // 4. Verify directly in database that child locations no longer exist
       const remainingLocations = await prisma.location.findMany({
@@ -309,30 +309,30 @@ describe('Warehouse & Location API E2E (PostgreSQL)', () => {
   });
 
   describe('Multi-Tenant Data Isolation', () => {
-    it('does not allow another tenant to read or delete warehouse', async () => {
-      // Create warehouse in another organization directly in DB
-      const otherTenantWarehouse = await prisma.warehouse.create({
+    it('does not allow another tenant to read or delete site', async () => {
+      // Create site in another organization directly in DB
+      const otherTenantSite = await prisma.site.create({
         data: {
-          name: 'Other Tenant Warehouse',
+          name: 'Other Tenant Site',
           city: 'Galle',
           organizationId: otherOrganizationId,
         },
       });
 
       // Attempting to read it through the current tenant's API should return 404
-      await api().get(`${warehouseBase}/${otherTenantWarehouse.id}`).expect(404);
+      await api().get(`${siteBase}/${otherTenantSite.id}`).expect(404);
 
       // Attempting to delete it through current tenant's API should return 404
       await api()
-        .delete(`${warehouseBase}/${otherTenantWarehouse.id}`)
+        .delete(`${siteBase}/${otherTenantSite.id}`)
         .expect(404);
     });
 
-    it('rejects a location linked to a warehouse from another organization at the database level', async () => {
-      // Create a warehouse belonging to the primary test organization
-      const wh = await prisma.warehouse.create({
+    it('rejects a location linked to a site from another organization at the database level', async () => {
+      // Create a site belonging to the primary test organization
+      const site = await prisma.site.create({
         data: {
-          name: 'Primary Org Warehouse',
+          name: 'Primary Org Site',
           city: 'Colombo',
           organizationId,
         },
@@ -344,7 +344,7 @@ describe('Warehouse & Location API E2E (PostgreSQL)', () => {
         prisma.location.create({
           data: {
             name: 'Mismatched Org Location',
-            warehouseId: wh.id,
+            siteId: site.id,
             organizationId: otherOrganizationId,
           },
         }),
