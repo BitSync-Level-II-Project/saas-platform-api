@@ -1,13 +1,16 @@
 import {
+  ForbiddenException,
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import type { ConfigService } from '@nestjs/config';
+import type { Request } from 'express';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { PrismaService } from '../prisma/prisma.service.js';
 import type { TasksService } from '../tasks/tasks.service.js';
 import type { TemplatesService } from '../templates/templates.service.js';
+import { SubmissionsController } from './submissions.controller.js';
 import { SubmissionsService } from './submissions.service.js';
 
 const SUB_ID = '11111111-1111-4111-8111-111111111111';
@@ -173,6 +176,40 @@ describe('SubmissionsService collected-data read endpoints', () => {
     it('throws NotFoundException for non-UUID IDs', async () => {
       await expect(service.findOne(context, 'not-a-uuid')).rejects.toThrow(
         NotFoundException,
+      );
+    });
+  });
+
+  describe('SubmissionsController access control', () => {
+    it('rejects a signed-in worker with 403 on manager reads', () => {
+      const controller = new SubmissionsController(service);
+      const workerReq = {
+        user: {
+          userId: 'demo-worker-kavindu',
+          organizationId: 'local-demo-org',
+          role: 'WORKER',
+        },
+      } as unknown as Request;
+
+      expect(() => controller.findAll(workerReq)).toThrow(ForbiddenException);
+    });
+
+    it('allows an authorized manager to read collected records', async () => {
+      prismaMock.submission.findMany.mockResolvedValue([]);
+      const controller = new SubmissionsController(service);
+      const managerReq = {
+        user: {
+          userId: 'mgr-1',
+          organizationId: 'org-1',
+          role: 'MANAGER',
+        },
+      } as unknown as Request;
+
+      const result = await controller.findAll(managerReq);
+
+      expect(result).toEqual({ items: [], total: 0 });
+      expect(prismaMock.submission.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { organizationId: 'org-1' } }),
       );
     });
   });

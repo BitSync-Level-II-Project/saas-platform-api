@@ -4,8 +4,10 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import type { ConfigService } from '@nestjs/config';
+import type { Request, Response } from 'express';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { DevWorkerAuthMiddleware } from './dev-worker-auth.middleware.js';
 import { DevWorkerAuthService } from './dev-worker-auth.service.js';
 
 describe('DevWorkerAuthService', () => {
@@ -88,5 +90,33 @@ describe('DevWorkerAuthService', () => {
 
     expect(service.verifyAccessToken(`${accessToken}tampered`)).toBeNull();
     expect(service.verifyAccessToken('not-a-valid-token')).toBeNull();
+  });
+
+  it('rejects expired or invalid Bearer tokens in middleware with 401', () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-12-11T00:00:00.000Z'));
+      const { accessToken } = service.login(
+        'kavindu@sitetrace.demo',
+        'DemoWorker123!',
+      );
+
+      // Advance past the 24h token TTL
+      vi.advanceTimersByTime(25 * 60 * 60 * 1000);
+      expect(service.verifyAccessToken(accessToken)).toBeNull();
+
+      const middleware = new DevWorkerAuthMiddleware(service);
+      const next = vi.fn();
+      const expiredReq = {
+        headers: { authorization: `Bearer ${accessToken}` },
+      } as unknown as Request;
+
+      expect(() =>
+        middleware.use(expiredReq, {} as Response, next),
+      ).toThrow(UnauthorizedException);
+      expect(next).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
