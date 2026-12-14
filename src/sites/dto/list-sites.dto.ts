@@ -9,7 +9,7 @@ import {
   Min,
 } from 'class-validator';
 
-export class ListWarehousesDto {
+export class ListSitesDto {
   @Type(() => Number)
   @IsInt()
   @Min(1)

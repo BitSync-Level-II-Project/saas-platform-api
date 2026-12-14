@@ -12,60 +12,60 @@ import { CreateLocationDto } from './dto/create-location.dto.js';
 import { UpdateLocationDto } from './dto/update-location.dto.js';
 import { LocationsService } from './locations.service.js';
 
-@Controller('warehouses/:warehouseId/locations')
+@Controller('sites/:siteId/locations')
 export class LocationsController {
   constructor(private readonly locationsService: LocationsService) {}
 
-  // 1. List all locations in a warehouse: GET /api/v1/warehouses/:warehouseId/locations
+  // 1. List all locations in a site: GET /api/v1/sites/:siteId/locations
   @Get()
   findAll(
-    @Param('warehouseId', new ParseUUIDPipe({ version: '4' }))
-    warehouseId: string,
+    @Param('siteId', new ParseUUIDPipe({ version: '4' }))
+    siteId: string,
   ) {
-    return this.locationsService.findAll(warehouseId);
+    return this.locationsService.findAll(siteId);
   }
 
-  // 2. Get a single location: GET /api/v1/warehouses/:warehouseId/locations/:id
+  // 2. Get a single location: GET /api/v1/sites/:siteId/locations/:id
   @Get(':id')
   findOne(
-    @Param('warehouseId', new ParseUUIDPipe({ version: '4' }))
-    warehouseId: string,
+    @Param('siteId', new ParseUUIDPipe({ version: '4' }))
+    siteId: string,
     @Param('id', new ParseUUIDPipe({ version: '4' }))
     id: string,
   ) {
-    return this.locationsService.findOne(warehouseId, id);
+    return this.locationsService.findOne(siteId, id);
   }
 
-  // 3. Create a location in a warehouse: POST /api/v1/warehouses/:warehouseId/locations
+  // 3. Create a location in a site: POST /api/v1/sites/:siteId/locations
   @Post()
   create(
-    @Param('warehouseId', new ParseUUIDPipe({ version: '4' }))
-    warehouseId: string,
+    @Param('siteId', new ParseUUIDPipe({ version: '4' }))
+    siteId: string,
     @Body() dto: CreateLocationDto,
   ) {
-    return this.locationsService.create(warehouseId, dto);
+    return this.locationsService.create(siteId, dto);
   }
 
-  // 4. Update a location: PATCH /api/v1/warehouses/:warehouseId/locations/:id
+  // 4. Update a location: PATCH /api/v1/sites/:siteId/locations/:id
   @Patch(':id')
   update(
-    @Param('warehouseId', new ParseUUIDPipe({ version: '4' }))
-    warehouseId: string,
+    @Param('siteId', new ParseUUIDPipe({ version: '4' }))
+    siteId: string,
     @Param('id', new ParseUUIDPipe({ version: '4' }))
     id: string,
     @Body() dto: UpdateLocationDto,
   ) {
-    return this.locationsService.update(warehouseId, id, dto);
+    return this.locationsService.update(siteId, id, dto);
   }
 
-  // 5. Delete a location: DELETE /api/v1/warehouses/:warehouseId/locations/:id
+  // 5. Delete a location: DELETE /api/v1/sites/:siteId/locations/:id
   @Delete(':id')
   remove(
-    @Param('warehouseId', new ParseUUIDPipe({ version: '4' }))
-    warehouseId: string,
+    @Param('siteId', new ParseUUIDPipe({ version: '4' }))
+    siteId: string,
     @Param('id', new ParseUUIDPipe({ version: '4' }))
     id: string,
   ) {
-    return this.locationsService.remove(warehouseId, id);
+    return this.locationsService.remove(siteId, id);
   }
 }

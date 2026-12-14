@@ -64,8 +64,9 @@ export class RegisterOrganizationDto {
 }
 
 export class LoginDto {
+  @IsOptional()
   @IsString()
-  workspaceCode: string;
+  workspaceCode?: string;
 
   @IsEmail()
   email: string;

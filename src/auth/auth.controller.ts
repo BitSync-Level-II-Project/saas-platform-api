@@ -4,14 +4,23 @@ import {
   Controller,
   Get,
   Headers,
+  HttpCode,
   Param,
   ParseUUIDPipe,
   Patch,
   Post,
   Query,
+  Req,
+  UnauthorizedException,
 } from '@nestjs/common';
+import type { Request } from 'express';
 import { MailService } from '../mail/mail.service.js';
+import { verifySessionToken } from './auth.crypto.js';
 import { AuthService } from './auth.service.js';
+import {
+  DevWorkerAuthService,
+  type AuthenticatedUser,
+} from './dev-worker-auth.service.js';
 import {
   ActivateAccountDto,
   CreateMemberDto,
@@ -29,10 +38,13 @@ import {
   ViewConfigInputDto,
 } from './dto/auth.dto.js';
 
+type RequestWithUser = Request & { user?: AuthenticatedUser };
+
 @Controller('auth')
 export class AuthController {
   constructor(
     private readonly authService: AuthService,
+    private readonly devWorkerAuthService: DevWorkerAuthService,
     private readonly mailService: MailService,
   ) {}
 
@@ -42,14 +54,34 @@ export class AuthController {
   }
 
   @Post('login')
+  @HttpCode(200)
   login(@Body() body: LoginDto) {
-    return this.authService.login(body);
+    if (body.workspaceCode && body.workspaceCode.trim().length > 0) {
+      return this.authService.login(body);
+    }
+    return this.devWorkerAuthService.login(body.email, body.password);
   }
 
   @Get('me')
-  getMe(@Headers('authorization') authorization?: string) {
-    const session = this.authService.requireSession(authorization);
-    return this.authService.getSessionBootstrap(session);
+  getMe(
+    @Headers('authorization') authorization: string | undefined,
+    @Req() request: RequestWithUser,
+  ) {
+    if (authorization?.startsWith('Bearer ')) {
+      const token = authorization.slice('Bearer '.length).trim();
+      const m1Session = verifySessionToken(token);
+      if (m1Session) {
+        return this.authService.getSessionBootstrap(m1Session);
+      }
+    }
+
+    if (!request.user?.userId || !request.user?.organizationId) {
+      throw new UnauthorizedException({
+        code: 'AUTH_REQUIRED',
+        message: 'Sign in required.',
+      });
+    }
+    return request.user;
   }
 
   @Post('activate')

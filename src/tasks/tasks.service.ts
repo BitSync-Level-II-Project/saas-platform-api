@@ -7,6 +7,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { isUUID } from 'class-validator';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import type { TaskStatus } from '../generated/prisma/enums.js';
@@ -81,7 +82,7 @@ export class TasksService {
       id: task.id,
       code: `TSK-${1000 + task.number}`,
       title: task.title,
-      warehouse: task.warehouse,
+      site: task.site,
       location: task.location,
       templateVersionId: task.templateVersionId,
       templateName: task.templateVersion.name,
@@ -135,7 +136,7 @@ export class TasksService {
         organizationId: context.organizationId,
         createdById: context.userId,
         title: dto.title.trim(),
-        warehouse: dto.warehouse.trim(),
+        site: dto.site.trim(),
         location: dto.location.trim(),
         templateVersionId: dto.templateVersionId,
         supervisorId: dto.supervisorId.trim(),
@@ -175,7 +176,7 @@ export class TasksService {
         ? {
             OR: [
               { title: { contains: search, mode: 'insensitive' as const } },
-              { warehouse: { contains: search, mode: 'insensitive' as const } },
+              { site: { contains: search, mode: 'insensitive' as const } },
               { location: { contains: search, mode: 'insensitive' as const } },
               {
                 templateVersion: {
@@ -399,5 +400,104 @@ export class TasksService {
     }
 
     return rule.to;
+  }
+
+  // Worker-scoped task list matching docs/worker-mobile-api-contract.md
+  async findAssignedToWorker(worker: {
+    organizationId: string;
+    userId: string;
+  }) {
+    const tasks = await this.prisma.task.findMany({
+      where: {
+        organizationId: worker.organizationId,
+        assigneeType: 'WORKER',
+        assigneeId: worker.userId,
+        archivedAt: null,
+      },
+      orderBy: [{ dueDate: 'asc' }, { createdAt: 'desc' }],
+    });
+
+    return {
+      items: tasks.map((task) => ({
+        id: task.id,
+        code: `TSK-${1000 + task.number}`,
+        title: task.title,
+        status: task.status,
+        site: task.site,
+        location: task.location,
+        dueDate: task.dueDate.toISOString().slice(0, 10),
+      })),
+    };
+  }
+
+  // Worker-scoped task detail + pinned published form matching docs/worker-mobile-api-contract.md
+  async findOneAssignedToWorker(
+    worker: { organizationId: string; userId: string },
+    taskId: string,
+  ) {
+    if (!isUUID(taskId)) {
+      throw new NotFoundException({
+        code: 'TASK_NOT_FOUND',
+        message: 'Task unavailable.',
+      });
+    }
+
+    const task = await this.prisma.task.findFirst({
+      where: {
+        id: taskId,
+        organizationId: worker.organizationId,
+        assigneeType: 'WORKER',
+        assigneeId: worker.userId,
+        archivedAt: null,
+      },
+      include: {
+        templateVersion: {
+          select: {
+            id: true,
+            version: true,
+            name: true,
+            fields: true,
+          },
+        },
+      },
+    });
+
+    if (!task) {
+      throw new NotFoundException({
+        code: 'TASK_NOT_FOUND',
+        message: 'Task unavailable.',
+      });
+    }
+
+    const fields = Array.isArray(task.templateVersion.fields)
+      ? task.templateVersion.fields
+      : [];
+    const requiresPhoto = fields.some((item) => {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) {
+        return false;
+      }
+      const field = item as Record<string, unknown>;
+      return field.type === 'photo' && field.required === true;
+    });
+
+    return {
+      id: task.id,
+      code: `TSK-${1000 + task.number}`,
+      title: task.title,
+      status: task.status,
+      site: task.site,
+      location: task.location,
+      dueDate: task.dueDate.toISOString().slice(0, 10),
+      supervisorName: task.supervisorId,
+      instructions: task.instructions,
+      templateVersionId: task.templateVersionId,
+      evidencePolicy: requiresPhoto ? ('required' as const) : ('optional' as const),
+      form: {
+        versionId: task.templateVersion.id,
+        version: task.templateVersion.version,
+        name: task.templateVersion.name,
+        fields,
+      },
+    };
   }
 }

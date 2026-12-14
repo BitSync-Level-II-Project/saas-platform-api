@@ -283,7 +283,10 @@ export class AuthService {
   }
 
   async login(dto: LoginDto) {
-    const cleanWorkspace = dto.workspaceCode.trim().toUpperCase();
+    const cleanWorkspace = (dto.workspaceCode ?? '').trim().toUpperCase();
+    if (!cleanWorkspace) {
+      throw new BadRequestException('Workspace code is required.');
+    }
     const cleanEmail = dto.email.trim().toLowerCase();
     const cleanPassword = dto.password;
 

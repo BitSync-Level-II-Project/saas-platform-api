@@ -10,6 +10,7 @@ export const ADMIN_MODULE_KEYS = [
 export const OPERATIONS_MODULE_KEYS = [
   'overview',
   'supervisors',
+  'sites',
   'warehouses',
   'templates',
   'tasks',

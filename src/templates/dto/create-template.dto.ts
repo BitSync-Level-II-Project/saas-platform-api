@@ -33,5 +33,5 @@ export class CreateTemplateDto {
   @IsOptional()
   @IsString()
   @MaxLength(100)
-  warehouse?: string;
+  site?: string;
 }
