@@ -198,9 +198,23 @@ export class AuthService {
   }
 
   private getFrontendOrigin(requestedOrigin?: string): string {
+    const cleanRequested = requestedOrigin?.trim().replace(/\/+$/, '') || '';
+    const isRequestedLocal =
+      !cleanRequested ||
+      /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(cleanRequested);
+
+    if (!isRequestedLocal) {
+      return cleanRequested;
+    }
+
+    const publicUrl = process.env.PUBLIC_APP_URL?.trim().replace(/\/+$/, '');
+    if (publicUrl) {
+      return publicUrl;
+    }
+
     return (
-      requestedOrigin?.trim().replace(/\/+$/, '') ||
-      process.env.FRONTEND_ORIGIN?.trim().replace(/\/+$/, '') ||
+      cleanRequested ||
+      process.env.FRONTEND_ORIGIN?.split(',')[0]?.trim().replace(/\/+$/, '') ||
       'http://localhost:5173'
     );
   }
