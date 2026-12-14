@@ -31,6 +31,7 @@ export interface UserViewConfig {
   showAlertBanner: boolean;
   warehouseAccess: string[];
   customWelcomeNote?: string;
+  ownerManagerId?: string;
 }
 
 export function getDefaultViewConfig(role: UserRole): UserViewConfig {
@@ -127,6 +128,11 @@ export function normalizeViewConfig(
       ? record.customWelcomeNote.trim().slice(0, 200)
       : defaults.customWelcomeNote;
 
+  const ownerManagerId =
+    typeof record.ownerManagerId === 'string' && record.ownerManagerId.trim().length > 0
+      ? record.ownerManagerId.trim()
+      : undefined;
+
   return {
     allowedModules,
     defaultLanding,
@@ -135,5 +141,6 @@ export function normalizeViewConfig(
     showAlertBanner,
     warehouseAccess: warehouseAccess.length > 0 ? warehouseAccess : ['ALL'],
     customWelcomeNote,
+    ...(ownerManagerId ? { ownerManagerId } : {}),
   };
 }

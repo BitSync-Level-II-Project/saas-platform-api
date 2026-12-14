@@ -416,15 +416,48 @@ export class AuthService {
       serializedMembers.find((m) => m.role === 'COMPANY_ADMIN') ||
       null;
 
+    // Company Admins see full organization scope; Managers/Supervisors/Workers only see their own scoped data
+    if (user.role === 'COMPANY_ADMIN') {
+      return {
+        user: this.serializeUser(user, ws),
+        organization: this.serializeOrg(user.organization),
+        primaryAdmin,
+        members: serializedMembers,
+        managers: serializedMembers.filter((m) => m.role === 'MANAGER'),
+        supervisors: serializedMembers.filter((m) => m.role === 'SUPERVISOR'),
+        activityLogs: logs.map((l) => this.serializeLog(l)),
+        alerts: alerts.map((a) => this.serializeAlert(a)),
+      };
+    }
+
+    const ownedSupervisors = serializedMembers.filter(
+      (m) =>
+        m.role === 'SUPERVISOR' &&
+        m.viewConfig.ownerManagerId === user.id,
+    );
+    const ownedMembers = serializedMembers.filter(
+      (m) => m.id === user.id || m.viewConfig.ownerManagerId === user.id,
+    );
+    const ownedNames = new Set([user.name, ...ownedSupervisors.map((s) => s.name)]);
+    const ownedEmails = [user.email.toLowerCase(), ...ownedSupervisors.map((s) => s.email.toLowerCase())];
+
+    const scopedLogs = logs.filter(
+      (l) => l.userId === user.id || ownedNames.has(l.memberName),
+    );
+    const scopedAlerts = alerts.filter((a) => {
+      const desc = a.description.toLowerCase();
+      return ownedEmails.some((em) => desc.includes(em));
+    });
+
     return {
       user: this.serializeUser(user, ws),
       organization: this.serializeOrg(user.organization),
       primaryAdmin,
-      members: serializedMembers,
-      managers: serializedMembers.filter((m) => m.role === 'MANAGER'),
-      supervisors: serializedMembers.filter((m) => m.role === 'SUPERVISOR'),
-      activityLogs: logs.map((l) => this.serializeLog(l)),
-      alerts: alerts.map((a) => this.serializeAlert(a)),
+      members: ownedMembers,
+      managers: user.role === 'MANAGER' ? [this.serializeUser(user, ws)] : [],
+      supervisors: ownedSupervisors,
+      activityLogs: scopedLogs.map((l) => this.serializeLog(l)),
+      alerts: scopedAlerts.map((a) => this.serializeAlert(a)),
     };
   }
 
@@ -535,7 +568,13 @@ export class AuthService {
       orderBy: { createdAt: 'desc' },
     });
 
-    return members.map((m) => this.serializeUser(m, org.workspaceCode));
+    const serialized = members.map((m) => this.serializeUser(m, org.workspaceCode));
+    if (session.role === 'COMPANY_ADMIN') {
+      return serialized;
+    }
+    return serialized.filter(
+      (m) => m.id === session.sub || m.viewConfig.ownerManagerId === session.sub,
+    );
   }
 
   async createMember(session: SessionTokenPayload, dto: CreateMemberDto) {
@@ -575,7 +614,10 @@ export class AuthService {
 
     const activationToken = generateRandomToken(24);
     const activationTokenExpiresAt = new Date(Date.now() + 1000 * 60 * 60 * 24 * 7);
-    const viewConfig = normalizeViewConfig(targetRole, dto.viewConfig);
+    const viewConfig = normalizeViewConfig(targetRole, {
+      ...dto.viewConfig,
+      ...(actor.role === 'MANAGER' ? { ownerManagerId: actor.id } : {}),
+    });
     const scope = dto.scope?.trim() || (targetRole === 'SUPERVISOR' ? 'Warehouse-scoped' : 'Organization-wide');
 
     const createdUser = await this.prisma.$transaction(async (tx) => {

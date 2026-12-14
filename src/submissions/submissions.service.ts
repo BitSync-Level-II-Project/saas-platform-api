@@ -29,6 +29,7 @@ export type WorkerContext = {
 export type ManagerReadContext = {
   organizationId: string;
   userId: string;
+  scopedToUser?: boolean;
 };
 
 export type CollectedAnswerDto = {
@@ -168,12 +169,15 @@ export class SubmissionsService {
   ) {}
 
   resolveReadContext(
-    authenticatedUser?: { userId: string; organizationId: string },
+    authenticatedUser?: { userId: string; organizationId: string; role?: string },
   ): ManagerReadContext {
     if (authenticatedUser?.organizationId && authenticatedUser?.userId) {
       return {
         organizationId: authenticatedUser.organizationId,
         userId: authenticatedUser.userId,
+        ...(authenticatedUser.role && authenticatedUser.role !== 'COMPANY_ADMIN'
+          ? { scopedToUser: true }
+          : {}),
       };
     }
 
@@ -212,6 +216,9 @@ export class SubmissionsService {
             version: true,
             name: true,
             fields: true,
+            template: {
+              select: { createdById: true },
+            },
           },
         },
         attempts: {
@@ -223,7 +230,14 @@ export class SubmissionsService {
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     });
 
-    const validTaskUuids = submissions
+    const scopedSubmissions = context.scopedToUser
+      ? submissions.filter((s) => {
+          const ownerId = (s.templateVersion as { template?: { createdById?: string } }).template?.createdById;
+          return ownerId === context.userId;
+        })
+      : submissions;
+
+    const validTaskUuids = scopedSubmissions
       .map((s) => s.taskId)
       .filter((taskId) => isUUID(taskId));
 
@@ -246,7 +260,7 @@ export class SubmissionsService {
 
     const taskById = new Map(tasks.map((t) => [t.id.toLowerCase(), t]));
 
-    const items = submissions.map((submission) =>
+    const items = scopedSubmissions.map((submission) =>
       this.toCollectedDto(
         submission,
         taskById.get(submission.taskId.toLowerCase()),
@@ -274,6 +288,9 @@ export class SubmissionsService {
             version: true,
             name: true,
             fields: true,
+            template: {
+              select: { createdById: true },
+            },
           },
         },
         attempts: {
@@ -284,7 +301,11 @@ export class SubmissionsService {
       },
     });
 
-    if (!submission) {
+    const ownerId = submission
+      ? (submission.templateVersion as { template?: { createdById?: string } }).template?.createdById
+      : undefined;
+
+    if (!submission || (context.scopedToUser && ownerId !== context.userId)) {
       throw new NotFoundException(`Submission "${id}" was not found.`);
     }
 

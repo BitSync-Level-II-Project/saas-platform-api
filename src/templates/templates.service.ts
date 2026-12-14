@@ -6,6 +6,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import type { AuthenticatedUser } from '../auth/dev-worker-auth.service.js';
 import type { Prisma, TemplateVersion } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { CreateTemplateDto } from './dto/create-template.dto.js';
@@ -59,6 +60,20 @@ export class TemplatesService {
     }
 
     return { organizationId, userId };
+  }
+
+  private resolveContext(authenticatedUser?: AuthenticatedUser) {
+    if (authenticatedUser?.organizationId && authenticatedUser?.userId) {
+      return {
+        organizationId: authenticatedUser.organizationId,
+        userId: authenticatedUser.userId,
+        scopedToUser: authenticatedUser.role !== 'COMPANY_ADMIN',
+      };
+    }
+    return {
+      ...this.getDevelopmentContext(),
+      scopedToUser: false,
+    };
   }
 
   private getMetadataText(metadata: Prisma.JsonValue, key: string): string {
@@ -146,8 +161,11 @@ export class TemplatesService {
     };
   }
 
-  async createDraft(dto: CreateTemplateDto) {
-    const context = this.getDevelopmentContext();
+  async createDraft(
+    dto: CreateTemplateDto,
+    authenticatedUser?: AuthenticatedUser,
+  ) {
+    const context = this.resolveContext(authenticatedUser);
 
     const template = await this.prisma.template.create({
       data: {
@@ -171,12 +189,13 @@ export class TemplatesService {
     };
   }
 
-  async findAll(query: ListTemplatesDto) {
-    const context = this.getDevelopmentContext();
+  async findAll(query: ListTemplatesDto, authenticatedUser?: AuthenticatedUser) {
+    const context = this.resolveContext(authenticatedUser);
     const { page, limit, search, status } = query;
 
     const where: Prisma.TemplateWhereInput = {
       organizationId: context.organizationId,
+      ...(context.scopedToUser ? { createdById: context.userId } : {}),
     };
 
     if (search) {
@@ -214,13 +233,14 @@ export class TemplatesService {
     };
   }
 
-  async findOne(id: string) {
-    const context = this.getDevelopmentContext();
+  async findOne(id: string, authenticatedUser?: AuthenticatedUser) {
+    const context = this.resolveContext(authenticatedUser);
 
     const template = await this.prisma.template.findFirst({
       where: {
         id,
         organizationId: context.organizationId,
+        ...(context.scopedToUser ? { createdById: context.userId } : {}),
       },
       include: templateReadInclude,
     });
@@ -234,8 +254,12 @@ export class TemplatesService {
       fields: template.fields,
     };
   }
-  async updateDraft(id: string, dto: UpdateTemplateDto) {
-    const context = this.getDevelopmentContext();
+  async updateDraft(
+    id: string,
+    dto: UpdateTemplateDto,
+    authenticatedUser?: AuthenticatedUser,
+  ) {
+    const context = this.resolveContext(authenticatedUser);
 
     const fieldIds = dto.fields.map((field) => field.id);
 
@@ -267,6 +291,7 @@ export class TemplatesService {
           where: {
             id,
             organizationId: context.organizationId,
+            ...(context.scopedToUser ? { createdById: context.userId } : {}),
           },
           include: templateReadInclude,
         });
@@ -345,8 +370,12 @@ export class TemplatesService {
       },
     );
   }
-  async publish(id: string, dto: PublishTemplateDto) {
-    const context = this.getDevelopmentContext();
+  async publish(
+    id: string,
+    dto: PublishTemplateDto,
+    authenticatedUser?: AuthenticatedUser,
+  ) {
+    const context = this.resolveContext(authenticatedUser);
 
     return this.prisma.$transaction(
       async (tx) => {
@@ -356,6 +385,7 @@ export class TemplatesService {
           where: {
             id,
             organizationId: context.organizationId,
+            ...(context.scopedToUser ? { createdById: context.userId } : {}),
           },
           include: templateReadInclude,
         });
@@ -400,13 +430,14 @@ export class TemplatesService {
     );
   }
 
-  async findPublished(id: string) {
-    const context = this.getDevelopmentContext();
+  async findPublished(id: string, authenticatedUser?: AuthenticatedUser) {
+    const context = this.resolveContext(authenticatedUser);
 
     const version = await this.prisma.templateVersion.findFirst({
       where: {
         templateId: id,
         organizationId: context.organizationId,
+        ...(context.scopedToUser ? { template: { createdById: context.userId } } : {}),
       },
       orderBy: {
         version: 'desc',

@@ -4,6 +4,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import type { AuthenticatedUser } from '../auth/dev-worker-auth.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { CreateSiteDto } from './dto/create-site.dto.js';
 import type { ListSitesDto } from './dto/list-sites.dto.js';
@@ -42,13 +43,28 @@ export class SitesService {
     return { organizationId, userId };
   }
 
+  private resolveContext(authenticatedUser?: AuthenticatedUser) {
+    if (authenticatedUser?.organizationId && authenticatedUser?.userId) {
+      return {
+        organizationId: authenticatedUser.organizationId,
+        userId: authenticatedUser.userId,
+        scopedToUser: authenticatedUser.role !== 'COMPANY_ADMIN',
+      };
+    }
+    return {
+      ...this.getDevelopmentContext(),
+      scopedToUser: false,
+    };
+  }
+
   // 1. Get all sites with search, status filter, and pagination
-  async findAll(query: ListSitesDto) {
-    const context = this.getDevelopmentContext();
+  async findAll(query: ListSitesDto, authenticatedUser?: AuthenticatedUser) {
+    const context = this.resolveContext(authenticatedUser);
     const { page, limit, search, status } = query;
 
     const where = {
       organizationId: context.organizationId,
+      ...(context.scopedToUser ? { createdById: context.userId } : {}),
       ...(status ? { status } : {}),
       ...(search
         ? {
@@ -95,14 +111,15 @@ export class SitesService {
     };
   }
 
-  // 2. Get a single site by ID (multi-tenant safe)
-  async findOne(id: string) {
-    const context = this.getDevelopmentContext();
+  // 2. Get a single site by ID (multi-tenant & per-manager safe)
+  async findOne(id: string, authenticatedUser?: AuthenticatedUser) {
+    const context = this.resolveContext(authenticatedUser);
 
     const site = await this.prisma.site.findFirst({
       where: {
         id,
         organizationId: context.organizationId,
+        ...(context.scopedToUser ? { createdById: context.userId } : {}),
       },
       include: {
         _count: {
@@ -129,8 +146,8 @@ export class SitesService {
   }
 
   // 3. Create a new site
-  async create(dto: CreateSiteDto) {
-    const context = this.getDevelopmentContext();
+  async create(dto: CreateSiteDto, authenticatedUser?: AuthenticatedUser) {
+    const context = this.resolveContext(authenticatedUser);
 
     const site = await this.prisma.site.create({
       data: {
@@ -161,11 +178,15 @@ export class SitesService {
   }
 
   // 4. Update an existing site (partial update & status toggle)
-  async update(id: string, dto: UpdateSiteDto) {
-    const context = this.getDevelopmentContext();
+  async update(
+    id: string,
+    dto: UpdateSiteDto,
+    authenticatedUser?: AuthenticatedUser,
+  ) {
+    const context = this.resolveContext(authenticatedUser);
 
-    // Verify existence first
-    await this.findOne(id);
+    // Verify ownership/existence first
+    await this.findOne(id, authenticatedUser);
 
     const site = await this.prisma.site.update({
       where: {
@@ -214,11 +235,11 @@ export class SitesService {
   }
 
   // 5. Delete a site
-  async remove(id: string) {
-    const context = this.getDevelopmentContext();
+  async remove(id: string, authenticatedUser?: AuthenticatedUser) {
+    const context = this.resolveContext(authenticatedUser);
 
-    // Verify existence first
-    await this.findOne(id);
+    // Verify ownership/existence first
+    await this.findOne(id, authenticatedUser);
 
     await this.prisma.site.delete({
       where: {

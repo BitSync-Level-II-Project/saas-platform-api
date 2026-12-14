@@ -9,62 +9,71 @@ import {
   Post,
   Put,
   Query,
+  Req,
 } from '@nestjs/common';
+import type { Request } from 'express';
+import type { AuthenticatedUser } from '../auth/dev-worker-auth.service.js';
 import { AssignTaskDto } from './dto/assign-task.dto.js';
 import { CreateTaskDto } from './dto/create-task.dto.js';
 import { ListTasksDto } from './dto/list-tasks.dto.js';
 import { UpdateTaskDto } from './dto/update-task.dto.js';
 import { TasksService } from './tasks.service.js';
 
+type RequestWithUser = Request & { user?: AuthenticatedUser };
+
 @Controller('tasks')
 export class TasksController {
   constructor(private readonly tasksService: TasksService) {}
 
-  // 1. Create a task: POST /api/v1/tasks
   @Post()
-  create(@Body() dto: CreateTaskDto) {
-    return this.tasksService.create(dto);
+  create(@Body() dto: CreateTaskDto, @Req() req?: RequestWithUser) {
+    return this.tasksService.create(dto, req?.user);
   }
 
-  // 2. Search, filter and list tasks: GET /api/v1/tasks
   @Get()
-  findAll(@Query() query: ListTasksDto) {
-    return this.tasksService.findAll(query);
+  findAll(@Query() query: ListTasksDto, @Req() req?: RequestWithUser) {
+    return this.tasksService.findAll(query, req?.user);
   }
 
-  // 3. Get task details: GET /api/v1/tasks/:id
   @Get(':id')
-  findOne(@Param('id', new ParseUUIDPipe({ version: '4' })) id: string) {
-    return this.tasksService.findOne(id);
+  findOne(
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Req() req?: RequestWithUser,
+  ) {
+    return this.tasksService.findOne(id, req?.user);
   }
 
-  // 4. Edit a task or change its status: PATCH /api/v1/tasks/:id
   @Patch(':id')
   update(
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
     @Body() dto: UpdateTaskDto,
+    @Req() req?: RequestWithUser,
   ) {
-    return this.tasksService.update(id, dto);
+    return this.tasksService.update(id, dto, req?.user);
   }
 
-  // 5. Assign a worker or stationed phone: PUT /api/v1/tasks/:id/assignment
   @Put(':id/assignment')
   assign(
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
     @Body() dto: AssignTaskDto,
+    @Req() req?: RequestWithUser,
   ) {
-    return this.tasksService.assign(id, dto);
+    return this.tasksService.assign(id, dto, req?.user);
   }
 
-  // 6. Unassign: DELETE /api/v1/tasks/:id/assignment
   @Delete(':id/assignment')
-  unassign(@Param('id', new ParseUUIDPipe({ version: '4' })) id: string) {
-    return this.tasksService.unassign(id);
+  unassign(
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Req() req?: RequestWithUser,
+  ) {
+    return this.tasksService.unassign(id, req?.user);
   }
 
-  // 7. Archive a task (soft delete): DELETE /api/v1/tasks/:id
   @Delete(':id')
-  archive(@Param('id', new ParseUUIDPipe({ version: '4' })) id: string) {
-    return this.tasksService.archive(id);
+  archive(
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Req() req?: RequestWithUser,
+  ) {
+    return this.tasksService.archive(id, req?.user);
   }
 }
