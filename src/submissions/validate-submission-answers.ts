@@ -8,9 +8,13 @@ import {
 import type { SubmissionAnswerDto } from './dto/create-submission.dto.js';
 import { validateAnswerPresence } from './validate-answer-presence.js';
 
+const PHOTO_KEY_PATTERN =
+  /^orgs\/[^/]+\/tasks\/[0-9a-f-]{36}\/[0-9a-f-]{36}\.(jpg|jpeg|png|webp)$/i;
+
 export function validateSubmissionAnswers(
   fields: readonly TemplateFieldDto[],
   answers: readonly SubmissionAnswerDto[],
+  organizationId?: string,
 ): void {
   // Required fields, unknown IDs and duplicate answers.
   validateAnswerPresence(fields, answers);
@@ -49,6 +53,13 @@ export function validateSubmissionAnswers(
         valid =
           typeof value === 'string' &&
           (field.options?.includes(value) ?? false);
+        break;
+
+      case TemplateFieldType.Photo:
+        valid =
+          typeof value === 'string' &&
+          PHOTO_KEY_PATTERN.test(value) &&
+          (!organizationId || value.startsWith(`orgs/${organizationId}/`));
         break;
 
       default:

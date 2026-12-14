@@ -170,6 +170,68 @@ describe('SubmissionsService collected-data read endpoints', () => {
         evidence: [],
       });
     });
+
+    it('maps stored photo object keys into signed evidence URLs', async () => {
+      const submittedAt = new Date('2026-12-10T08:00:00.000Z');
+      const photoKey = `orgs/local-demo-org/tasks/${TASK_ID}/${ATTEMPT_ID}.jpg`;
+      const mediaMock = {
+        getReadUrl: vi.fn().mockResolvedValue('https://s3.example/signed.jpg'),
+      };
+      const serviceWithMedia = new SubmissionsService(
+        prismaMock as unknown as PrismaService,
+        {} as TasksService,
+        {} as TemplatesService,
+        { get: vi.fn((key: string) => envValues[key]) } as unknown as ConfigService,
+        mediaMock as never,
+      );
+
+      prismaMock.submission.findMany.mockResolvedValue([
+        {
+          id: SUB_ID,
+          taskId: TASK_ID,
+          templateVersionId: VER_ID,
+          createdAt: submittedAt,
+          templateVersion: {
+            id: VER_ID,
+            templateId: 'tpl-1',
+            version: 1,
+            name: 'Photo check',
+            fields: [
+              { id: 'f-note', label: 'Note', type: 'short-text' },
+              { id: 'f-photo', label: 'Site photo', type: 'photo' },
+            ],
+          },
+          attempts: [
+            {
+              id: ATTEMPT_ID,
+              attemptNumber: 1,
+              submittedById: 'demo-worker-kavindu',
+              answers: [
+                { fieldId: 'f-note', value: 'All good' },
+                { fieldId: 'f-photo', value: photoKey },
+              ],
+              submittedAt,
+              review: null,
+            },
+          ],
+        },
+      ]);
+      prismaMock.task.findMany.mockResolvedValue([]);
+
+      const result = await serviceWithMedia.findAll(context);
+
+      expect(mediaMock.getReadUrl).toHaveBeenCalledWith(photoKey);
+      expect(result.items[0].answers).toEqual([
+        { fieldId: 'f-note', label: 'Note', value: 'All good' },
+      ]);
+      expect(result.items[0].evidence).toEqual([
+        {
+          id: 'f-photo',
+          label: 'Site photo',
+          url: 'https://s3.example/signed.jpg',
+        },
+      ]);
+    });
   });
 
   describe('findOne', () => {
