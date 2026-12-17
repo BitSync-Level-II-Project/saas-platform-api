@@ -9,6 +9,7 @@ import { AppService } from './app.service.js';
 import { AuthModule } from './auth/auth.module.js';
 import { DevWorkerAuthMiddleware } from './auth/dev-worker-auth.middleware.js';
 import { LocationsModule } from './locations/locations.module.js';
+import { MailModule } from './mail/mail.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { SitesModule } from './sites/sites.module.js';
 import { SubmissionsModule } from './submissions/submissions.module.js';
@@ -21,6 +22,7 @@ import { TemplatesModule } from './templates/templates.module.js';
       isGlobal: true,
     }),
     PrismaModule,
+    MailModule,
     AuthModule,
     TasksModule,
     TemplatesModule,

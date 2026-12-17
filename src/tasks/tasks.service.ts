@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { isUUID } from 'class-validator';
+import type { AuthenticatedUser } from '../auth/dev-worker-auth.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import type { TaskStatus } from '../generated/prisma/enums.js';
@@ -77,6 +78,58 @@ export class TasksService {
     return { organizationId, userId };
   }
 
+  private resolveContext(authenticatedUser?: AuthenticatedUser) {
+    if (authenticatedUser?.organizationId && authenticatedUser?.userId) {
+      const allowedTemplateCreatorIds = [authenticatedUser.userId];
+      if (
+        authenticatedUser.role === 'SUPERVISOR' &&
+        authenticatedUser.ownerManagerId
+      ) {
+        allowedTemplateCreatorIds.push(authenticatedUser.ownerManagerId);
+      }
+
+      return {
+        organizationId: authenticatedUser.organizationId,
+        userId: authenticatedUser.userId,
+        role: authenticatedUser.role,
+        scopedToUser: authenticatedUser.role !== 'COMPANY_ADMIN',
+        allowedTemplateCreatorIds,
+      };
+    }
+    return {
+      ...this.getDevelopmentContext(),
+      role: undefined as string | undefined,
+      scopedToUser: false,
+      allowedTemplateCreatorIds: [] as string[],
+    };
+  }
+
+  private buildTaskScope(context: {
+    userId: string;
+    role?: string;
+    scopedToUser: boolean;
+  }): Prisma.TaskWhereInput {
+    if (!context.scopedToUser) {
+      return {};
+    }
+
+    if (context.role === 'SUPERVISOR') {
+      return {
+        OR: [
+          { createdById: context.userId },
+          { supervisorId: context.userId },
+        ],
+      };
+    }
+
+    return {
+      OR: [
+        { createdById: context.userId },
+        { templateVersion: { template: { createdById: context.userId } } },
+      ],
+    };
+  }
+
   private toResponse(task: TaskWithVersion) {
     return {
       id: task.id,
@@ -98,9 +151,18 @@ export class TasksService {
     };
   }
 
-  private async getRecord(id: string, organizationId: string) {
+  private async getRecord(
+    id: string,
+    organizationId: string,
+    scopeWhere?: Prisma.TaskWhereInput,
+  ) {
     const task = await this.prisma.task.findFirst({
-      where: { id, organizationId, archivedAt: null },
+      where: {
+        id,
+        organizationId,
+        ...scopeWhere,
+        archivedAt: null,
+      },
       include: TASK_INCLUDE,
     });
 
@@ -115,9 +177,16 @@ export class TasksService {
   private async assertPublishedVersion(
     organizationId: string,
     templateVersionId: string,
+    allowedTemplateCreatorIds?: string[],
   ) {
     const version = await this.prisma.templateVersion.findFirst({
-      where: { id: templateVersionId, organizationId },
+      where: {
+        id: templateVersionId,
+        organizationId,
+        ...(allowedTemplateCreatorIds
+          ? { template: { createdById: { in: allowedTemplateCreatorIds } } }
+          : {}),
+      },
       select: { id: true },
     });
 
@@ -127,9 +196,13 @@ export class TasksService {
   }
 
   // 1. Create a task
-  async create(dto: CreateTaskDto) {
-    const context = this.getDevelopmentContext();
-    await this.assertPublishedVersion(context.organizationId, dto.templateVersionId);
+  async create(dto: CreateTaskDto, authenticatedUser?: AuthenticatedUser) {
+    const context = this.resolveContext(authenticatedUser);
+    await this.assertPublishedVersion(
+      context.organizationId,
+      dto.templateVersionId,
+      context.scopedToUser ? context.allowedTemplateCreatorIds : undefined,
+    );
 
     const task = await this.prisma.task.create({
       data: {
@@ -151,8 +224,8 @@ export class TasksService {
   }
 
   // 2. List tasks with search, status filter and pagination
-  async findAll(query: ListTasksDto) {
-    const context = this.getDevelopmentContext();
+  async findAll(query: ListTasksDto, authenticatedUser?: AuthenticatedUser) {
+    const context = this.resolveContext(authenticatedUser);
     const { page, limit, search, status } = query;
 
     // "TSK-1042" or "1042" style search matches the task code. The number is
@@ -168,25 +241,33 @@ export class TasksService {
         ? parsedNumber
         : undefined;
 
-    const where = {
+    const scopeWhere = this.buildTaskScope(context);
+    const searchWhere: Prisma.TaskWhereInput | undefined = search
+      ? {
+          OR: [
+            { title: { contains: search, mode: 'insensitive' as const } },
+            { site: { contains: search, mode: 'insensitive' as const } },
+            { location: { contains: search, mode: 'insensitive' as const } },
+            {
+              templateVersion: {
+                name: { contains: search, mode: 'insensitive' as const },
+              },
+            },
+            ...(codeNumber !== undefined ? [{ number: codeNumber }] : []),
+          ],
+        }
+      : undefined;
+
+    const hasScope = Object.keys(scopeWhere).length > 0;
+    const where: Prisma.TaskWhereInput = {
       organizationId: context.organizationId,
       archivedAt: null,
       ...(status ? { status } : {}),
-      ...(search
-        ? {
-            OR: [
-              { title: { contains: search, mode: 'insensitive' as const } },
-              { site: { contains: search, mode: 'insensitive' as const } },
-              { location: { contains: search, mode: 'insensitive' as const } },
-              {
-                templateVersion: {
-                  name: { contains: search, mode: 'insensitive' as const },
-                },
-              },
-              ...(codeNumber !== undefined ? [{ number: codeNumber }] : []),
-            ],
-          }
-        : {}),
+      ...(hasScope && searchWhere
+        ? { AND: [scopeWhere, searchWhere] }
+        : hasScope
+          ? scopeWhere
+          : searchWhere),
     };
 
     const [total, items] = await Promise.all([
@@ -210,15 +291,29 @@ export class TasksService {
   }
 
   // 3. Get one task
-  async findOne(id: string) {
-    const context = this.getDevelopmentContext();
-    return this.toResponse(await this.getRecord(id, context.organizationId));
+  async findOne(id: string, authenticatedUser?: AuthenticatedUser) {
+    const context = this.resolveContext(authenticatedUser);
+    return this.toResponse(
+      await this.getRecord(
+        id,
+        context.organizationId,
+        this.buildTaskScope(context),
+      ),
+    );
   }
 
   // 4. Edit a task (status is not editable here)
-  async update(id: string, dto: UpdateTaskDto) {
-    const context = this.getDevelopmentContext();
-    await this.getRecord(id, context.organizationId);
+  async update(
+    id: string,
+    dto: UpdateTaskDto,
+    authenticatedUser?: AuthenticatedUser,
+  ) {
+    const context = this.resolveContext(authenticatedUser);
+    await this.getRecord(
+      id,
+      context.organizationId,
+      this.buildTaskScope(context),
+    );
 
     const task = await this.prisma.task.update({
       where: {
@@ -248,8 +343,14 @@ export class TasksService {
     id: string,
     organizationId: string,
     data: Pick<Prisma.TaskUpdateManyMutationInput, 'assigneeType' | 'assigneeId'>,
+    scopeWhere?: Prisma.TaskWhereInput,
   ) {
-    const where = { id, organizationId, archivedAt: null };
+    const where: Prisma.TaskWhereInput = {
+      id,
+      organizationId,
+      ...scopeWhere,
+      archivedAt: null,
+    };
 
     return this.prisma.$transaction(async (tx) => {
       const { count } = await tx.task.updateMany({
@@ -271,29 +372,47 @@ export class TasksService {
     });
   }
 
-  async assign(id: string, dto: AssignTaskDto) {
-    const { organizationId } = this.getDevelopmentContext();
+  async assign(
+    id: string,
+    dto: AssignTaskDto,
+    authenticatedUser?: AuthenticatedUser,
+  ) {
+    const context = this.resolveContext(authenticatedUser);
 
-    return this.changeAssignment(id, organizationId, {
-      assigneeType: dto.assigneeType,
-      assigneeId: dto.assigneeId.trim(),
-    });
+    return this.changeAssignment(
+      id,
+      context.organizationId,
+      {
+        assigneeType: dto.assigneeType,
+        assigneeId: dto.assigneeId.trim(),
+      },
+      this.buildTaskScope(context),
+    );
   }
 
   // 6. Unassign
-  async unassign(id: string) {
-    const { organizationId } = this.getDevelopmentContext();
+  async unassign(id: string, authenticatedUser?: AuthenticatedUser) {
+    const context = this.resolveContext(authenticatedUser);
 
-    return this.changeAssignment(id, organizationId, {
-      assigneeType: null,
-      assigneeId: null,
-    });
+    return this.changeAssignment(
+      id,
+      context.organizationId,
+      {
+        assigneeType: null,
+        assigneeId: null,
+      },
+      this.buildTaskScope(context),
+    );
   }
 
   // 7. Archive (soft delete, so history is kept)
-  async archive(id: string) {
-    const context = this.getDevelopmentContext();
-    await this.getRecord(id, context.organizationId);
+  async archive(id: string, authenticatedUser?: AuthenticatedUser) {
+    const context = this.resolveContext(authenticatedUser);
+    await this.getRecord(
+      id,
+      context.organizationId,
+      this.buildTaskScope(context),
+    );
 
     await this.prisma.task.update({
       where: {

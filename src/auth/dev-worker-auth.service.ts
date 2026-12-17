@@ -11,6 +11,7 @@ export type AuthenticatedUser = {
   userId: string;
   organizationId: string;
   role: string;
+  ownerManagerId?: string;
 };
 
 type TokenPayload = {
