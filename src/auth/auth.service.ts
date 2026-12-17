@@ -365,10 +365,14 @@ export class AuthService {
       },
     });
 
+    const normalizedConfig = normalizeViewConfig(updatedUser.role, updatedUser.viewConfig);
     const token = signSessionToken({
       sub: updatedUser.id,
       orgId: organization.id,
       role: updatedUser.role,
+      ...(normalizedConfig.ownerManagerId
+        ? { ownerManagerId: normalizedConfig.ownerManagerId }
+        : {}),
     });
 
     return {
@@ -987,10 +991,14 @@ export class AuthService {
       return nextUser;
     });
 
+    const activatedConfig = normalizeViewConfig(activatedUser.role, activatedUser.viewConfig);
     const token = signSessionToken({
       sub: activatedUser.id,
       orgId: org.id,
       role: activatedUser.role,
+      ...(activatedConfig.ownerManagerId
+        ? { ownerManagerId: activatedConfig.ownerManagerId }
+        : {}),
     });
 
     return {

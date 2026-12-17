@@ -29,6 +29,8 @@ export type WorkerContext = {
 export type ManagerReadContext = {
   organizationId: string;
   userId: string;
+  role?: string;
+  ownerManagerId?: string;
   scopedToUser?: boolean;
 };
 
@@ -169,14 +171,27 @@ export class SubmissionsService {
   ) {}
 
   resolveReadContext(
-    authenticatedUser?: { userId: string; organizationId: string; role?: string },
+    authenticatedUser?: {
+      userId: string;
+      organizationId: string;
+      role?: string;
+      ownerManagerId?: string;
+    },
   ): ManagerReadContext {
     if (authenticatedUser?.organizationId && authenticatedUser?.userId) {
       return {
         organizationId: authenticatedUser.organizationId,
         userId: authenticatedUser.userId,
-        ...(authenticatedUser.role && authenticatedUser.role !== 'COMPANY_ADMIN'
-          ? { scopedToUser: true }
+        ...(authenticatedUser.role
+          ? {
+              role: authenticatedUser.role,
+              ...(authenticatedUser.ownerManagerId
+                ? { ownerManagerId: authenticatedUser.ownerManagerId }
+                : {}),
+              ...(authenticatedUser.role !== 'COMPANY_ADMIN'
+                ? { scopedToUser: true }
+                : {}),
+            }
           : {}),
       };
     }
@@ -201,6 +216,28 @@ export class SubmissionsService {
     }
 
     return { organizationId, userId };
+  }
+
+  private canAccessSubmission(
+    context: ManagerReadContext,
+    templateOwnerId: string | undefined,
+    task?: { createdById?: string | null; supervisorId?: string | null } | null,
+  ): boolean {
+    if (!context.scopedToUser) {
+      return true;
+    }
+
+    if (context.role === 'SUPERVISOR') {
+      return (
+        task?.supervisorId === context.userId ||
+        task?.createdById === context.userId
+      );
+    }
+
+    return (
+      templateOwnerId === context.userId ||
+      task?.createdById === context.userId
+    );
   }
 
   async findAll(
@@ -230,14 +267,11 @@ export class SubmissionsService {
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     });
 
-    const scopedSubmissions = context.scopedToUser
-      ? submissions.filter((s) => {
-          const ownerId = (s.templateVersion as { template?: { createdById?: string } }).template?.createdById;
-          return ownerId === context.userId;
-        })
-      : submissions;
+    if (submissions.length === 0) {
+      return { items: [], total: 0 };
+    }
 
-    const validTaskUuids = scopedSubmissions
+    const validTaskUuids = submissions
       .map((s) => s.taskId)
       .filter((taskId) => isUUID(taskId));
 
@@ -254,11 +288,23 @@ export class SubmissionsService {
               site: true,
               location: true,
               assigneeType: true,
+              createdById: true,
+              supervisorId: true,
             },
           })
         : [];
 
     const taskById = new Map(tasks.map((t) => [t.id.toLowerCase(), t]));
+
+    const scopedSubmissions = context.scopedToUser
+      ? submissions.filter((s) => {
+          const ownerId = (
+            s.templateVersion as { template?: { createdById?: string } }
+          ).template?.createdById;
+          const task = taskById.get(s.taskId.toLowerCase());
+          return this.canAccessSubmission(context, ownerId, task);
+        })
+      : submissions;
 
     const items = scopedSubmissions.map((submission) =>
       this.toCollectedDto(
@@ -301,11 +347,7 @@ export class SubmissionsService {
       },
     });
 
-    const ownerId = submission
-      ? (submission.templateVersion as { template?: { createdById?: string } }).template?.createdById
-      : undefined;
-
-    if (!submission || (context.scopedToUser && ownerId !== context.userId)) {
+    if (!submission) {
       throw new NotFoundException(`Submission "${id}" was not found.`);
     }
 
@@ -321,9 +363,19 @@ export class SubmissionsService {
             site: true,
             location: true,
             assigneeType: true,
+            createdById: true,
+            supervisorId: true,
           },
         })
       : null;
+
+    const ownerId = (
+      submission.templateVersion as { template?: { createdById?: string } }
+    ).template?.createdById;
+
+    if (!this.canAccessSubmission(context, ownerId, task)) {
+      throw new NotFoundException(`Submission "${id}" was not found.`);
+    }
 
     return this.toCollectedDto(submission, task ?? undefined);
   }

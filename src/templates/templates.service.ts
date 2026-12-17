@@ -64,15 +64,25 @@ export class TemplatesService {
 
   private resolveContext(authenticatedUser?: AuthenticatedUser) {
     if (authenticatedUser?.organizationId && authenticatedUser?.userId) {
+      const allowedCreatorIds = [authenticatedUser.userId];
+      if (
+        authenticatedUser.role === 'SUPERVISOR' &&
+        authenticatedUser.ownerManagerId
+      ) {
+        allowedCreatorIds.push(authenticatedUser.ownerManagerId);
+      }
+
       return {
         organizationId: authenticatedUser.organizationId,
         userId: authenticatedUser.userId,
         scopedToUser: authenticatedUser.role !== 'COMPANY_ADMIN',
+        allowedCreatorIds,
       };
     }
     return {
       ...this.getDevelopmentContext(),
       scopedToUser: false,
+      allowedCreatorIds: [] as string[],
     };
   }
 
@@ -195,7 +205,9 @@ export class TemplatesService {
 
     const where: Prisma.TemplateWhereInput = {
       organizationId: context.organizationId,
-      ...(context.scopedToUser ? { createdById: context.userId } : {}),
+      ...(context.scopedToUser
+        ? { createdById: { in: context.allowedCreatorIds } }
+        : {}),
     };
 
     if (search) {
@@ -240,7 +252,9 @@ export class TemplatesService {
       where: {
         id,
         organizationId: context.organizationId,
-        ...(context.scopedToUser ? { createdById: context.userId } : {}),
+        ...(context.scopedToUser
+          ? { createdById: { in: context.allowedCreatorIds } }
+          : {}),
       },
       include: templateReadInclude,
     });
@@ -437,7 +451,9 @@ export class TemplatesService {
       where: {
         templateId: id,
         organizationId: context.organizationId,
-        ...(context.scopedToUser ? { template: { createdById: context.userId } } : {}),
+        ...(context.scopedToUser
+          ? { template: { createdById: { in: context.allowedCreatorIds } } }
+          : {}),
       },
       orderBy: {
         version: 'desc',

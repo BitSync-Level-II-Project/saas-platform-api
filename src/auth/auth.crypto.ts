@@ -5,16 +5,25 @@ export interface SessionTokenPayload {
   sub: string;
   orgId: string;
   role: UserRole;
+  ownerManagerId?: string;
   exp: number;
 }
 
 const DEFAULT_TOKEN_TTL_SECONDS = 60 * 60 * 24 * 7; // 7 days
 
 function getAuthSecret(): string {
-  return (
-    process.env.AUTH_JWT_SECRET?.trim() ||
-    process.env.DATABASE_URL?.trim() ||
-    'sitetrace-dev-session-secret-change-in-prod'
+  const secret = process.env.AUTH_JWT_SECRET?.trim();
+  if (secret) {
+    return secret;
+  }
+
+  const nodeEnv = process.env.NODE_ENV;
+  if (nodeEnv === 'development' || nodeEnv === 'test') {
+    return 'sitetrace-local-dev-only-jwt-secret';
+  }
+
+  throw new Error(
+    'AUTH_JWT_SECRET environment variable must be configured when NODE_ENV is not development or test.',
   );
 }
 
@@ -62,7 +71,14 @@ export function verifySessionToken(token: string): SessionTokenPayload | null {
   const [header, body, sig] = parts;
   if (!header || !body || !sig) return null;
 
-  const expected = createHmac('sha256', getAuthSecret())
+  let secret: string;
+  try {
+    secret = getAuthSecret();
+  } catch {
+    return null;
+  }
+
+  const expected = createHmac('sha256', secret)
     .update(`${header}.${body}`)
     .digest('base64url');
 

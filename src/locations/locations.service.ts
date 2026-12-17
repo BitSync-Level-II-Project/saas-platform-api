@@ -44,21 +44,34 @@ export class LocationsService {
 
   private resolveContext(authenticatedUser?: AuthenticatedUser) {
     if (authenticatedUser?.organizationId && authenticatedUser?.userId) {
+      const allowedCreatorIds = Array.from(
+        new Set([
+          authenticatedUser.userId,
+          ...(authenticatedUser.ownerManagerId ? [authenticatedUser.ownerManagerId] : []),
+        ]),
+      );
       return {
         organizationId: authenticatedUser.organizationId,
         userId: authenticatedUser.userId,
         scopedToUser: authenticatedUser.role !== 'COMPANY_ADMIN',
+        allowedCreatorIds,
       };
     }
     return {
       ...this.getDevelopmentContext(),
       scopedToUser: false,
+      allowedCreatorIds: [] as string[],
     };
   }
 
   private async assertSiteExists(
     siteId: string,
-    context: { organizationId: string; userId: string; scopedToUser: boolean },
+    context: {
+      organizationId: string;
+      userId: string;
+      scopedToUser: boolean;
+      allowedCreatorIds: string[];
+    },
   ) {
     const site = await this.prisma.site.findUnique({
       where: {
@@ -69,7 +82,11 @@ export class LocationsService {
       },
     });
 
-    if (!site || (context.scopedToUser && site.createdById !== context.userId)) {
+    if (
+      !site ||
+      (context.scopedToUser &&
+        (!site.createdById || !context.allowedCreatorIds.includes(site.createdById)))
+    ) {
       throw new NotFoundException(
         `Site with ID "${siteId}" not found.`,
       );

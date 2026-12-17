@@ -2,6 +2,7 @@ import {
   BadRequestException,
   Body,
   Controller,
+  ForbiddenException,
   Get,
   Headers,
   HttpCode,
@@ -198,9 +199,17 @@ export class AuthController {
     return this.authService.resolveAlert(session, id);
   }
 
-  // Legacy direct email dispatch routes preserved for compatibility
+  // Legacy direct email dispatch routes guarded by session + role
   @Post('invite-manager')
-  async inviteManager(@Body() body: InviteManagerDto) {
+  async inviteManager(
+    @Headers('authorization') authorization: string | undefined,
+    @Body() body: InviteManagerDto,
+  ) {
+    const session = this.authService.requireSession(authorization);
+    if (session.role !== 'COMPANY_ADMIN') {
+      throw new ForbiddenException('Only a Company Admin can dispatch manager invitation emails.');
+    }
+
     if (!body.email || !body.name || !body.workspaceCode) {
       throw new BadRequestException('name, email, and workspaceCode are required');
     }
@@ -228,7 +237,38 @@ export class AuthController {
   }
 
   @Post('resend-activation')
-  async resendActivation(@Body() body: InviteManagerDto) {
-    return this.inviteManager(body);
+  async resendActivation(
+    @Headers('authorization') authorization: string | undefined,
+    @Body() body: InviteManagerDto,
+  ) {
+    const session = this.authService.requireSession(authorization);
+    if (session.role !== 'COMPANY_ADMIN' && session.role !== 'MANAGER') {
+      throw new ForbiddenException('Only a Company Admin or Manager can resend activation emails.');
+    }
+
+    if (!body.email || !body.name || !body.workspaceCode) {
+      throw new BadRequestException('name, email, and workspaceCode are required');
+    }
+
+    const activationUrl =
+      body.activationUrl ||
+      `http://localhost:5173/activate-account?ws=${encodeURIComponent(
+        body.workspaceCode,
+      )}&email=${encodeURIComponent(body.email)}`;
+
+    const result = await this.mailService.sendActivationEmail({
+      to: body.email,
+      name: body.name,
+      workspaceCode: body.workspaceCode,
+      activationUrl,
+    });
+
+    return {
+      success: result.success,
+      message: result.message,
+      email: body.email,
+      workspaceCode: body.workspaceCode,
+      activationUrl,
+    };
   }
 }

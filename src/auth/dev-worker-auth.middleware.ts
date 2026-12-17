@@ -35,6 +35,9 @@ export class DevWorkerAuthMiddleware implements NestMiddleware {
               userId: m1Session.sub,
               organizationId: m1Session.orgId,
               role: m1Session.role,
+              ...(m1Session.ownerManagerId
+                ? { ownerManagerId: m1Session.ownerManagerId }
+                : {}),
             };
           }
         }

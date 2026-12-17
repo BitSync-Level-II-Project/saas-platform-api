@@ -45,15 +45,23 @@ export class SitesService {
 
   private resolveContext(authenticatedUser?: AuthenticatedUser) {
     if (authenticatedUser?.organizationId && authenticatedUser?.userId) {
+      const allowedCreatorIds = Array.from(
+        new Set([
+          authenticatedUser.userId,
+          ...(authenticatedUser.ownerManagerId ? [authenticatedUser.ownerManagerId] : []),
+        ]),
+      );
       return {
         organizationId: authenticatedUser.organizationId,
         userId: authenticatedUser.userId,
         scopedToUser: authenticatedUser.role !== 'COMPANY_ADMIN',
+        allowedCreatorIds,
       };
     }
     return {
       ...this.getDevelopmentContext(),
       scopedToUser: false,
+      allowedCreatorIds: [] as string[],
     };
   }
 
@@ -64,7 +72,9 @@ export class SitesService {
 
     const where = {
       organizationId: context.organizationId,
-      ...(context.scopedToUser ? { createdById: context.userId } : {}),
+      ...(context.scopedToUser
+        ? { createdById: { in: context.allowedCreatorIds } }
+        : {}),
       ...(status ? { status } : {}),
       ...(search
         ? {
@@ -119,7 +129,9 @@ export class SitesService {
       where: {
         id,
         organizationId: context.organizationId,
-        ...(context.scopedToUser ? { createdById: context.userId } : {}),
+        ...(context.scopedToUser
+          ? { createdById: { in: context.allowedCreatorIds } }
+          : {}),
       },
       include: {
         _count: {
