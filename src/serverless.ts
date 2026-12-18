@@ -9,6 +9,10 @@ type HttpHandler = (req: IncomingMessage, res: ServerResponse) => void;
 let cachedHandler: Promise<HttpHandler> | null = null;
 
 async function createHandler(): Promise<HttpHandler> {
+  // Vercel forces NODE_ENV=production; allow explicit opt-in demo endpoints.
+  if (process.env.VERCEL_DEMO_MODE === 'true') {
+    process.env.NODE_ENV = 'development';
+  }
   const app = await NestFactory.create(AppModule);
   configureApp(app);
   await app.init();
