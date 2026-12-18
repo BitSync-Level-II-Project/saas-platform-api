@@ -20,6 +20,16 @@ async function createHandler(): Promise<HttpHandler> {
 }
 
 function restoreRewrittenUrl(req: IncomingMessage): void {
+  const vercelReq = req as IncomingMessage & { query?: Record<string, unknown> };
+  if (vercelReq.query && typeof vercelReq.query === 'object') {
+    delete vercelReq.query.__path;
+  }
+  try {
+    delete vercelReq.query;
+  } catch {
+    // Keep going if runtime marks query non-configurable.
+  }
+
   const parsed = new URL(req.url ?? '/', 'http://localhost');
   const rewrittenPath = parsed.searchParams.get('__path');
   if (rewrittenPath === null) return;
