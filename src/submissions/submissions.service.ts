@@ -4,12 +4,14 @@ import {
   Injectable,
   InternalServerErrorException,
   NotFoundException,
+  Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { plainToInstance } from 'class-transformer';
 import { isUUID, validateSync } from 'class-validator';
 
+import { MediaService } from '../media/media.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { TasksService } from '../tasks/tasks.service.js';
 import {
@@ -114,19 +116,23 @@ function answersForStorage(dto: CreateSubmissionDto) {
   });
 }
 
-function readFieldLabels(rawFields: unknown): Map<string, string> {
+function readFieldMeta(rawFields: unknown) {
   const labels = new Map<string, string>();
-  if (!Array.isArray(rawFields)) return labels;
+  const photoFieldIds = new Set<string>();
+  if (!Array.isArray(rawFields)) return { labels, photoFieldIds };
 
   for (const item of rawFields) {
     if (item && typeof item === 'object' && !Array.isArray(item)) {
       const record = item as Record<string, unknown>;
       if (typeof record.id === 'string' && typeof record.label === 'string') {
         labels.set(record.id, record.label);
+        if (record.type === TemplateFieldType.Photo) {
+          photoFieldIds.add(record.id);
+        }
       }
     }
   }
-  return labels;
+  return { labels, photoFieldIds };
 }
 
 function formatAnswerValue(value: unknown): string {
@@ -139,23 +145,36 @@ function formatAnswerValue(value: unknown): string {
 function mapStoredAnswers(
   rawAnswers: unknown,
   fieldLabels: Map<string, string>,
-): CollectedAnswerDto[] {
-  if (!Array.isArray(rawAnswers)) return [];
-  const mapped: CollectedAnswerDto[] = [];
+  photoFieldIds: Set<string>,
+): { answers: CollectedAnswerDto[]; photoEntries: Array<{ id: string; label: string; key: string }> } {
+  if (!Array.isArray(rawAnswers)) return { answers: [], photoEntries: [] };
+  const answers: CollectedAnswerDto[] = [];
+  const photoEntries: Array<{ id: string; label: string; key: string }> = [];
 
   for (const item of rawAnswers) {
     if (item && typeof item === 'object' && !Array.isArray(item)) {
       const record = item as Record<string, unknown>;
       if (typeof record.fieldId === 'string') {
-        mapped.push({
+        const label = fieldLabels.get(record.fieldId) ?? record.fieldId;
+        if (photoFieldIds.has(record.fieldId)) {
+          if (typeof record.value === 'string' && record.value.trim()) {
+            photoEntries.push({
+              id: record.fieldId,
+              label,
+              key: record.value.trim(),
+            });
+          }
+          continue;
+        }
+        answers.push({
           fieldId: record.fieldId,
-          label: fieldLabels.get(record.fieldId) ?? record.fieldId,
+          label,
           value: formatAnswerValue(record.value),
         });
       }
     }
   }
-  return mapped;
+  return { answers, photoEntries };
 }
 
 @Injectable()
@@ -165,6 +184,7 @@ export class SubmissionsService {
     private readonly tasks: TasksService,
     private readonly templates: TemplatesService,
     private readonly config: ConfigService,
+    @Optional() private readonly media?: MediaService,
   ) {}
 
   resolveReadContext(
@@ -246,10 +266,12 @@ export class SubmissionsService {
 
     const taskById = new Map(tasks.map((t) => [t.id.toLowerCase(), t]));
 
-    const items = submissions.map((submission) =>
-      this.toCollectedDto(
-        submission,
-        taskById.get(submission.taskId.toLowerCase()),
+    const items = await Promise.all(
+      submissions.map((submission) =>
+        this.toCollectedDto(
+          submission,
+          taskById.get(submission.taskId.toLowerCase()),
+        ),
       ),
     );
 
@@ -307,7 +329,7 @@ export class SubmissionsService {
     return this.toCollectedDto(submission, task ?? undefined);
   }
 
-  private toCollectedDto(
+  private async toCollectedDto(
     submission: {
       id: string;
       taskId: string;
@@ -340,10 +362,25 @@ export class SubmissionsService {
       location: string;
       assigneeType: 'WORKER' | 'STATIONED_PHONE' | null;
     },
-  ): CollectedSubmissionDto {
+  ): Promise<CollectedSubmissionDto> {
     const latestAttempt = submission.attempts[0];
     const review = latestAttempt?.review ?? null;
-    const fieldLabels = readFieldLabels(submission.templateVersion.fields);
+    const { labels, photoFieldIds } = readFieldMeta(
+      submission.templateVersion.fields,
+    );
+    const { answers, photoEntries } = mapStoredAnswers(
+      latestAttempt?.answers,
+      labels,
+      photoFieldIds,
+    );
+    const evidence = (
+      await Promise.all(
+        photoEntries.map(async (entry) => {
+          const url = await this.media?.getReadUrl(entry.key);
+          return url ? { id: entry.id, label: entry.label, url } : null;
+        }),
+      )
+    ).filter((item): item is CollectedEvidenceDto => item !== null);
     const timestamp = (
       latestAttempt?.submittedAt ?? submission.createdAt
     ).toISOString();
@@ -371,8 +408,8 @@ export class SubmissionsService {
       reviewedAt: review?.reviewedAt.toISOString(),
       attemptId: latestAttempt?.id ?? null,
       attemptNumber: latestAttempt?.attemptNumber ?? 0,
-      answers: mapStoredAnswers(latestAttempt?.answers, fieldLabels),
-      evidence: [],
+      answers,
+      evidence,
     };
   }
 
@@ -461,9 +498,17 @@ export class SubmissionsService {
           tx,
         );
         const fields = readPublishedFields(form.fields);
+        const providedPhotoIds = new Set(
+          dto.answers
+            .filter((a) => typeof a.value === 'string' && a.value.trim().length > 0)
+            .map((a) => a.fieldId),
+        );
         if (
           fields.some(
-            (field) => field.type === TemplateFieldType.Photo && field.required,
+            (field) =>
+              field.type === TemplateFieldType.Photo &&
+              field.required &&
+              !providedPhotoIds.has(field.id),
           )
         ) {
           throw new ConflictException({
@@ -473,7 +518,7 @@ export class SubmissionsService {
         }
 
         try {
-          validateSubmissionAnswers(fields, dto.answers);
+          validateSubmissionAnswers(fields, dto.answers, organizationId);
         } catch (error) {
           if (!(error instanceof BadRequestException)) throw error;
           const details = error.getResponse();
