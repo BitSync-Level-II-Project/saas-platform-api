@@ -24,9 +24,11 @@ type TokenPayload = {
 };
 
 const TOKEN_TTL_MS = 24 * 60 * 60 * 1000;
+const STATION_KEY_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const DEFAULT_STATIONED_ID = 'receiving-01';
 const DEFAULT_STATIONED_NAME = 'Receiving 01';
 const DEFAULT_STATIONED_PIN = 'HX79KR';
+const DEFAULT_STATION_ENROLLMENT_CODE = '112233445566';
 
 function sha256(value: string): Buffer {
   return createHash('sha256').update(value, 'utf8').digest();
@@ -90,9 +92,13 @@ export class DevWorkerAuthService {
       this.config.get<string>('DEV_STATIONED_PIN')?.trim() ||
       DEFAULT_STATIONED_PIN
     ).toUpperCase();
+    const enrollmentCode = (
+      this.config.get<string>('DEV_STATION_ENROLLMENT_CODE')?.trim() ||
+      DEFAULT_STATION_ENROLLMENT_CODE
+    ).toUpperCase();
     const secret = this.resolveSecret(`${organizationId}:${userId}:${pin}`);
 
-    return { organizationId, userId, name, pin, secret };
+    return { organizationId, userId, name, pin, enrollmentCode, secret };
   }
 
   private signToken(payload: TokenPayload, secret: string): string {
@@ -111,6 +117,7 @@ export class DevWorkerAuthService {
     role: FieldAssigneeRole;
     name: string;
     secret: string;
+    ttlMs?: number;
   }): string {
     return this.signToken(
       {
@@ -118,7 +125,7 @@ export class DevWorkerAuthService {
         organizationId: params.organizationId,
         role: params.role,
         name: params.name,
-        exp: Date.now() + TOKEN_TTL_MS,
+        exp: Date.now() + (params.ttlMs ?? TOKEN_TTL_MS),
       },
       params.secret,
     );
@@ -198,6 +205,37 @@ export class DevWorkerAuthService {
         organizationId: cfg.organizationId,
       },
     };
+  }
+
+  enrollStation(code: string) {
+    if (!this.isEnabled()) {
+      throw new NotFoundException();
+    }
+
+    const cfg = this.getStationedConfig();
+    const normalizedCode = code.trim().toUpperCase();
+    const codeMatches = timingSafeEqual(
+      sha256(normalizedCode),
+      sha256(cfg.enrollmentCode),
+    );
+
+    if (!codeMatches) {
+      throw new UnauthorizedException({
+        code: 'INVALID_ENROLLMENT_CODE',
+        message: 'Invalid or expired enrollment code.',
+      });
+    }
+
+    const key = this.issueAccessToken({
+      userId: cfg.userId,
+      organizationId: cfg.organizationId,
+      role: 'STATIONED_PHONE',
+      name: cfg.name,
+      secret: cfg.secret,
+      ttlMs: STATION_KEY_TTL_MS,
+    });
+
+    return { key };
   }
 
   verifyAccessToken(token: string): AuthenticatedUser | null {

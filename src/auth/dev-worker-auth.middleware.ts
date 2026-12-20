@@ -18,21 +18,36 @@ export class DevWorkerAuthMiddleware implements NestMiddleware {
 
   use(req: RequestWithUser, _res: Response, next: NextFunction) {
     if (!req.user) {
-      const header = req.headers.authorization;
-      if (typeof header === 'string' && header.trim().length > 0) {
-        const token = header.startsWith('Bearer ')
-          ? header.slice('Bearer '.length).trim()
-          : '';
-        const verified = token
-          ? this.authService.verifyAccessToken(token)
-          : null;
-        if (!verified) {
+      const stationHeader = req.headers['x-station-key'];
+      const stationKey =
+        typeof stationHeader === 'string' ? stationHeader.trim() : '';
+
+      if (stationKey.length > 0) {
+        const verified = this.authService.verifyAccessToken(stationKey);
+        if (!verified || verified.role !== 'STATIONED_PHONE') {
           throw new UnauthorizedException({
             code: 'INVALID_CREDENTIALS',
-            message: 'Invalid or expired credentials.',
+            message: 'Invalid or expired station key.',
           });
         }
         req.user = verified;
+      } else {
+        const header = req.headers.authorization;
+        if (typeof header === 'string' && header.trim().length > 0) {
+          const token = header.startsWith('Bearer ')
+            ? header.slice('Bearer '.length).trim()
+            : '';
+          const verified = token
+            ? this.authService.verifyAccessToken(token)
+            : null;
+          if (!verified) {
+            throw new UnauthorizedException({
+              code: 'INVALID_CREDENTIALS',
+              message: 'Invalid or expired credentials.',
+            });
+          }
+          req.user = verified;
+        }
       }
     }
     next();
