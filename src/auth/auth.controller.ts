@@ -13,6 +13,7 @@ import {
   DevWorkerAuthService,
   type AuthenticatedUser,
 } from './dev-worker-auth.service.js';
+import { StationedPairDto } from './dto/stationed-pair.dto.js';
 import { WorkerLoginDto } from './dto/worker-login.dto.js';
 
 type RequestWithUser = Request & { user?: AuthenticatedUser };
@@ -25,6 +26,12 @@ export class AuthController {
   @HttpCode(200)
   login(@Body() dto: WorkerLoginDto) {
     return this.authService.login(dto.email, dto.password);
+  }
+
+  @Post('stationed/pair')
+  @HttpCode(200)
+  pairStationed(@Body() dto: StationedPairDto) {
+    return this.authService.pairStationed(dto.pin);
   }
 
   @Get('me')
