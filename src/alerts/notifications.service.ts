@@ -1,18 +1,19 @@
-﻿import { Injectable } from '@nestjs/common';
+import type { Prisma } from '../generated/prisma/client.js';
+import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AuditLogsService } from './audit-logs.service.js';
-import type {
-  NotifStatus,
-  Severity,
-  TenantContext,
-} from './types.js';
+import type { NotifStatus, Severity, TenantContext } from './types.js';
 import type {
   ListNotificationsDto,
   UpdatePreferencesDto,
 } from './dto/notification.dto.js';
 
 const severityOrder: Record<Severity, number> = {
-  INFO: 0, LOW: 1, MEDIUM: 2, HIGH: 3, CRITICAL: 4,
+  INFO: 0,
+  LOW: 1,
+  MEDIUM: 2,
+  HIGH: 3,
+  CRITICAL: 4,
 };
 
 export interface CreateNotificationParams {
@@ -33,8 +34,24 @@ export class NotificationsService {
     private readonly auditLogsService: AuditLogsService,
   ) {}
 
-  async notify(params: CreateNotificationParams) {
-    const preferences = await this.prisma.notificationPreference.findUnique({
+  async recipients(
+    organizationId: string,
+    roles: ('MANAGER' | 'SUPERVISOR')[],
+    tx?: Prisma.TransactionClient,
+  ) {
+    const users = await (tx ?? this.prisma).user.findMany({
+      where: { organizationId, role: { in: roles }, status: 'ACTIVE' },
+      select: { id: true },
+    });
+    return users.map((u) => u.id);
+  }
+
+  async notify(
+    params: CreateNotificationParams,
+    tx?: Prisma.TransactionClient,
+  ) {
+    const db = tx ?? this.prisma;
+    const preferences = await db.notificationPreference.findUnique({
       where: {
         organizationId_userId: {
           organizationId: params.organizationId,
@@ -42,12 +59,16 @@ export class NotificationsService {
         },
       },
     });
-    if (preferences && (!preferences.inAppEnabled ||
-      severityOrder[params.severity ?? 'INFO'] < severityOrder[preferences.minSeverity])) {
+    if (
+      preferences &&
+      (!preferences.inAppEnabled ||
+        severityOrder[params.severity ?? 'INFO'] <
+          severityOrder[preferences.minSeverity])
+    ) {
       return null;
     }
 
-    const notification = await this.prisma.appNotification.create({
+    const notification = await db.appNotification.create({
       data: {
         organizationId: params.organizationId,
         recipientId: params.recipientId,
@@ -60,13 +81,16 @@ export class NotificationsService {
       },
     });
 
-    await this.auditLogsService.log({
-      organizationId: params.organizationId,
-      action: 'NOTIFICATION_GENERATED',
-      resourceType: 'Notification',
-      resourceId: notification.id,
-      after: notification,
-    });
+    await this.auditLogsService.log(
+      {
+        organizationId: params.organizationId,
+        action: 'NOTIFICATION_GENERATED',
+        resourceType: 'Notification',
+        resourceId: notification.id,
+        after: notification,
+      },
+      tx,
+    );
 
     return notification;
   }
@@ -145,15 +169,15 @@ export class NotificationsService {
           userId: context.userId,
         },
       },
-      create: { organizationId: context.organizationId, userId: context.userId },
+      create: {
+        organizationId: context.organizationId,
+        userId: context.userId,
+      },
       update: {},
     });
   }
 
-  async updatePreferences(
-    context: TenantContext,
-    dto: UpdatePreferencesDto,
-  ) {
+  async updatePreferences(context: TenantContext, dto: UpdatePreferencesDto) {
     return this.prisma.notificationPreference.upsert({
       where: {
         organizationId_userId: {
@@ -169,9 +193,15 @@ export class NotificationsService {
         minSeverity: dto.minSeverity ?? 'INFO',
       },
       update: {
-        ...(dto.emailEnabled !== undefined ? { emailEnabled: dto.emailEnabled } : {}),
-        ...(dto.inAppEnabled !== undefined ? { inAppEnabled: dto.inAppEnabled } : {}),
-        ...(dto.minSeverity !== undefined ? { minSeverity: dto.minSeverity } : {}),
+        ...(dto.emailEnabled !== undefined
+          ? { emailEnabled: dto.emailEnabled }
+          : {}),
+        ...(dto.inAppEnabled !== undefined
+          ? { inAppEnabled: dto.inAppEnabled }
+          : {}),
+        ...(dto.minSeverity !== undefined
+          ? { minSeverity: dto.minSeverity }
+          : {}),
       },
     });
   }

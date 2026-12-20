@@ -1,51 +1,45 @@
-﻿import { Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
+import {
+  ForbiddenException,
+  Injectable,
+  UnauthorizedException,
+} from '@nestjs/common';
 import type { Request } from 'express';
-import type { Role, TenantContext } from './types.js';
+import type { AuthenticatedUser } from '../auth/dev-worker-auth.service.js';
+import { PrismaService } from '../prisma/prisma.service.js';
+import type { TenantContext } from './types.js';
 
 @Injectable()
 export class TenantContextService {
-  constructor(private readonly config: ConfigService) {}
+  constructor(private readonly prisma: PrismaService) {}
 
-  getContext(req?: Request): TenantContext {
-    const devEnabled = this.config.get<string>('NODE_ENV') === 'development' &&
-      this.config.get<string>('ENABLE_ALERTS_DEV_API') === 'true';
-    if (!devEnabled) {
-      throw new NotFoundException('The local alerts API is disabled.');
+  async getContext(
+    req: Request & { user?: AuthenticatedUser },
+    managerOnly = false,
+  ): Promise<TenantContext> {
+    const actor = req.user;
+    if (!actor) throw new UnauthorizedException();
+    if (!['MANAGER', 'COMPANY_ADMIN', 'SUPERVISOR'].includes(actor.role))
+      throw new ForbiddenException();
+    const user = await this.prisma.user.findFirst({
+      where: {
+        id: actor.userId,
+        organizationId: actor.organizationId,
+        status: 'ACTIVE',
+      },
+      select: { id: true, name: true, organizationId: true, role: true },
+    });
+    if (
+      !user ||
+      user.role !== actor.role ||
+      (managerOnly && user.role === 'SUPERVISOR')
+    ) {
+      throw new ForbiddenException();
     }
-
-    const headerOrgId = req?.headers['x-organization-id'];
-    const headerUserId = req?.headers['x-user-id'];
-    const headerUserName = req?.headers['x-user-name'];
-    const headerUserRole = req?.headers['x-user-role'];
-
-    const organizationId =
-      (typeof headerOrgId === 'string' && headerOrgId.trim()) ||
-      this.config.get<string>('DEV_ORGANIZATION_ID')?.trim();
-
-    const userId =
-      (typeof headerUserId === 'string' && headerUserId.trim()) ||
-      this.config.get<string>('DEV_USER_ID')?.trim();
-
-    const userName =
-      (typeof headerUserName === 'string' && headerUserName.trim()) ||
-      this.config.get<string>('DEV_USER_NAME')?.trim() ||
-      'Dinesh Wijesinghe';
-
-    const userRole =
-      (typeof headerUserRole === 'string' && (headerUserRole.toUpperCase() as Role)) ||
-      (this.config.get<string>('DEV_USER_ROLE')?.toUpperCase() as Role) ||
-      'MANAGER';
-
-    if (!organizationId || !userId) {
-      throw new ServiceUnavailableException('Development context is not configured.');
-    }
-
     return {
-      organizationId,
-      userId,
-      userName,
-      userRole,
+      userId: user.id,
+      userName: user.name,
+      organizationId: user.organizationId,
+      userRole: user.role === 'COMPANY_ADMIN' ? 'ADMIN' : user.role,
     };
   }
 }

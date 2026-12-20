@@ -1,4 +1,4 @@
-﻿import { Body, Controller, Post, Req } from '@nestjs/common';
+import { Body, Controller, Post, Req } from '@nestjs/common';
 import type { Request } from 'express';
 import { EventsService } from './events.service.js';
 import { TenantContextService } from './tenant-context.service.js';
@@ -12,8 +12,8 @@ export class EventsController {
   ) {}
 
   @Post()
-  ingest(@Req() req: Request, @Body() dto: IngestEventDto) {
-    const context = this.tenantContextService.getContext(req);
+  async ingest(@Req() req: Request, @Body() dto: IngestEventDto) {
+    const context = await this.tenantContextService.getContext(req);
     return this.eventsService.ingest(context, dto);
   }
 }

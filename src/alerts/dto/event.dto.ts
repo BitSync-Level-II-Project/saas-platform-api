@@ -1,4 +1,5 @@
-﻿import {
+import {
+  IsUUID,
   IsDateString,
   IsIn,
   IsNotEmpty,
@@ -25,15 +26,15 @@ export class IngestEventDto {
   @IsOptional()
   userId?: string;
 
-  @IsString()
+  @IsUUID()
   @IsOptional()
   siteId?: string;
 
-  @IsString()
+  @IsUUID()
   @IsOptional()
   locationId?: string;
 
-  @IsString()
+  @IsUUID()
   @IsOptional()
   templateId?: string;
 

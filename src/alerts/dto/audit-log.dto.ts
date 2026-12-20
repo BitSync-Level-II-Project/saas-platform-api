@@ -1,7 +1,20 @@
-﻿import { IsInt, IsOptional, IsString, Min } from 'class-validator';
+import {
+  IsDateString,
+  IsInt,
+  IsOptional,
+  IsString,
+  Min,
+} from 'class-validator';
 import { Type } from 'class-transformer';
 
 export class ListAuditLogsDto {
+  @IsOptional()
+  @IsDateString()
+  from?: string;
+
+  @IsOptional()
+  @IsString()
+  resourceId?: string;
   @Type(() => Number)
   @IsInt()
   @Min(1)

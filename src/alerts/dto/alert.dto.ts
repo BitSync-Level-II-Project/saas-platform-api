@@ -1,4 +1,5 @@
-﻿import {
+import {
+  IsUUID,
   IsIn,
   IsInt,
   IsOptional,
@@ -9,6 +10,9 @@ import { Type } from 'class-transformer';
 import type { AlertStatus, Severity } from '../types.js';
 
 export class ListAlertsDto {
+  @IsOptional()
+  @IsIn(['open', 'resolved'])
+  state?: 'open' | 'resolved';
   @Type(() => Number)
   @IsInt()
   @Min(1)
@@ -39,7 +43,7 @@ export class ListAlertsDto {
   @IsOptional()
   severity?: Severity;
 
-  @IsString()
+  @IsUUID()
   @IsOptional()
   siteId?: string;
 }

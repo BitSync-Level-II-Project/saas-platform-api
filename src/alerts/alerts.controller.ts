@@ -1,4 +1,5 @@
-﻿import {
+import {
+  ParseUUIDPipe,
   Body,
   Controller,
   Get,
@@ -20,44 +21,44 @@ export class AlertsController {
   ) {}
 
   @Get()
-  findAll(@Req() req: Request, @Query() query: ListAlertsDto) {
-    const context = this.tenantContextService.getContext(req);
+  async findAll(@Req() req: Request, @Query() query: ListAlertsDto) {
+    const context = await this.tenantContextService.getContext(req);
     return this.alertsService.findAll(context, query);
   }
 
   @Get(':id')
-  findOne(@Req() req: Request, @Param('id') id: string) {
-    const context = this.tenantContextService.getContext(req);
+  async findOne(@Req() req: Request, @Param('id', ParseUUIDPipe) id: string) {
+    const context = await this.tenantContextService.getContext(req);
     return this.alertsService.findOne(context, id);
   }
 
   @Post(':id/acknowledge')
-  acknowledge(
+  async acknowledge(
     @Req() req: Request,
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: ActOnAlertDto,
   ) {
-    const context = this.tenantContextService.getContext(req);
+    const context = await this.tenantContextService.getContext(req);
     return this.alertsService.actOnAlert(context, id, 'acknowledge', dto?.note);
   }
 
   @Post(':id/escalate')
-  escalate(
+  async escalate(
     @Req() req: Request,
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: ActOnAlertDto,
   ) {
-    const context = this.tenantContextService.getContext(req);
+    const context = await this.tenantContextService.getContext(req);
     return this.alertsService.actOnAlert(context, id, 'escalate', dto?.note);
   }
 
   @Post(':id/resolve')
-  resolve(
+  async resolve(
     @Req() req: Request,
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: ActOnAlertDto,
   ) {
-    const context = this.tenantContextService.getContext(req);
+    const context = await this.tenantContextService.getContext(req);
     return this.alertsService.actOnAlert(context, id, 'resolve', dto?.note);
   }
 }

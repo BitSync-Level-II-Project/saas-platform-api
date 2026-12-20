@@ -121,3 +121,11 @@ GitHub [API CI](./.github/workflows/ci.yml) uses its own PostgreSQL service and 
 Use your existing API feature branch and target `chore/api-foundation` with your PR. Use `main` for reviewed project milestones. Include the Jira issue, affected routes, migration details, and test evidence. If a change relies on another PR or uses identity fixtures, describe that explicitly. Review data model changes alongside their migration and both client contracts where applicable.
 
 [BitSync Jira board](https://gunasekarapdvp.atlassian.net/jira/software/projects/SCRUM/boards/1)
+
+## Operational alerts and rule review
+
+Use this branch with the web branch `feature/alerts-worker-directory`. It includes the team identity integration. Use an isolated PostgreSQL database for development checks. Install the locked dependencies with `npm ci`, configure the local environment, check the database name with `npx prisma migrate status`, apply migrations with `npx prisma migrate deploy`, then run `npm run check:all` and `npm run start:dev`. The existing alerts migration retains its recorded name for compatibility with previously migrated databases.
+
+Sign in with an active manager account. The alerts endpoints now use the verified session, ignoring identity override headers. The earlier alerts development flag is no longer needed. Managers and company administrators can edit rules and read operational audit entries. Supervisors can view rules and respond to alerts. Workers cannot use these endpoints. Operational rules and alerts are organization-wide. Notification recipients are active organization members of the selected roles, subject to inbox preferences.
+
+Run `npm run test:e2e -- alerts.e2e-spec.ts` for the authenticated CRUD, role, isolation, event, retry and inbox cases. The retry test deliberately logs an injected failure to verify that the transaction rolls back.

@@ -1,6 +1,10 @@
-﻿import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { AlertsService } from './alerts.service.js';
-import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  NotFoundException,
+} from '@nestjs/common';
 import type { TenantContext } from './types.js';
 
 describe('AlertsService State Machine', () => {
@@ -33,6 +37,7 @@ describe('AlertsService State Machine', () => {
     };
 
     mockNotifications = {
+      recipients: vi.fn().mockResolvedValue(['u-manager']),
       notify: vi.fn(),
     };
 
@@ -170,13 +175,24 @@ describe('AlertsService State Machine', () => {
   });
 
   it('propagates the audit write failure before sending a resolution notification', async () => {
-    mockPrisma.alert.findFirst.mockResolvedValue({ id: 'alt-1', status: 'NEW' });
-    mockPrisma.alert.update.mockResolvedValue({ id: 'alt-1', status: 'RESOLVED' });
+    mockPrisma.alert.findFirst.mockResolvedValue({
+      id: 'alt-1',
+      status: 'NEW',
+    });
+    mockPrisma.alert.update.mockResolvedValue({
+      id: 'alt-1',
+      status: 'RESOLVED',
+    });
     const failure = new Error('audit insert failed');
     mockAudit.log.mockRejectedValue(failure);
 
     await expect(
-      alertsService.actOnAlert(mockContext, 'alt-1', 'resolve', 'Sensor checked'),
+      alertsService.actOnAlert(
+        mockContext,
+        'alt-1',
+        'resolve',
+        'Sensor checked',
+      ),
     ).rejects.toBe(failure);
     expect(mockPrisma.$transaction).toHaveBeenCalledOnce();
     expect(mockNotifications.notify).not.toHaveBeenCalled();
