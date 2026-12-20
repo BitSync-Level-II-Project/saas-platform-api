@@ -4,7 +4,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import type { ConfigService } from '@nestjs/config';
-import type { Request } from 'express';
+import type { Request, Response } from 'express';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { PrismaService } from '../prisma/prisma.service.js';
@@ -273,6 +273,56 @@ describe('SubmissionsService collected-data read endpoints', () => {
       expect(prismaMock.submission.findMany).toHaveBeenCalledWith(
         expect.objectContaining({ where: { organizationId: 'org-1' } }),
       );
+    });
+
+    it('rejects a paired stationed phone on manager reads and forwards STATIONED_PHONE context on submit', async () => {
+      const submitMock = vi.fn().mockResolvedValue({
+        created: true,
+        receipt: {
+          submissionId: SUB_ID,
+          attemptId: ATTEMPT_ID,
+          clientAttemptId: ATTEMPT_ID,
+          taskId: TASK_ID,
+          templateVersionId: VER_ID,
+          taskStatus: 'IN_REVIEW',
+        },
+      });
+      const controller = new SubmissionsController({
+        ...service,
+        submit: submitMock,
+      } as unknown as SubmissionsService);
+
+      const stationedReq = {
+        user: {
+          userId: 'receiving-01',
+          organizationId: 'local-demo-org',
+          role: 'STATIONED_PHONE',
+        },
+      } as unknown as Request;
+
+      expect(() => controller.findAll(stationedReq)).toThrow(ForbiddenException);
+
+      const jsonMock = vi.fn();
+      const statusMock = vi.fn().mockReturnValue({ json: jsonMock });
+      const res = { status: statusMock } as unknown as Response;
+      const dto = {
+        taskId: TASK_ID,
+        templateVersionId: VER_ID,
+        clientAttemptId: ATTEMPT_ID,
+        answers: [],
+      };
+
+      await controller.submit(stationedReq, dto, res);
+
+      expect(submitMock).toHaveBeenCalledWith(
+        {
+          organizationId: 'local-demo-org',
+          userId: 'receiving-01',
+          assigneeType: 'STATIONED_PHONE',
+        },
+        dto,
+      );
+      expect(statusMock).toHaveBeenCalledWith(201);
     });
   });
 });

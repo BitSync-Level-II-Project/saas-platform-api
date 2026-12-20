@@ -119,4 +119,43 @@ describe('DevWorkerAuthService', () => {
       vi.useRealTimers();
     }
   });
+
+  it('pairs the default hardcoded stationed phone pin HX79KR case-insensitively and verifies its token', () => {
+    const result = service.pairStationed(' hx79kr ');
+
+    expect(result.tokenType).toBe('Bearer');
+    expect(result.user).toEqual({
+      id: 'receiving-01',
+      name: 'Receiving 01',
+      role: 'STATIONED_PHONE',
+      organizationId: 'local-demo-org',
+    });
+
+    expect(service.verifyAccessToken(result.accessToken)).toEqual({
+      userId: 'receiving-01',
+      organizationId: 'local-demo-org',
+      role: 'STATIONED_PHONE',
+    });
+  });
+
+  it('rejects wrong pairing PIN and supports custom stationed env overrides', () => {
+    expect(() => service.pairStationed('WRONG1')).toThrow(UnauthorizedException);
+
+    envValues.DEV_STATIONED_ID = 'station-dock-2';
+    envValues.DEV_STATIONED_NAME = 'Dock 2';
+    envValues.DEV_STATIONED_PIN = 'AB12CD';
+
+    const paired = service.pairStationed('ab12cd');
+    expect(paired.user.id).toBe('station-dock-2');
+    expect(paired.user.name).toBe('Dock 2');
+    expect(service.verifyAccessToken(paired.accessToken)).toEqual({
+      userId: 'station-dock-2',
+      organizationId: 'local-demo-org',
+      role: 'STATIONED_PHONE',
+    });
+
+    envValues.ENABLE_WORKER_DEV_AUTH = 'false';
+    expect(() => service.pairStationed('AB12CD')).toThrow(NotFoundException);
+    expect(service.verifyAccessToken(paired.accessToken)).toBeNull();
+  });
 });
