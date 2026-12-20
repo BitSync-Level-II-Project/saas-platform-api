@@ -38,7 +38,12 @@ export function validateSubmissionAnswers(
       case TemplateFieldType.ShortText:
       case TemplateFieldType.LongText:
       case TemplateFieldType.Barcode:
+      case TemplateFieldType.Location:
         valid = typeof value === 'string';
+        break;
+
+      case TemplateFieldType.DateTime:
+        valid = typeof value === 'string' && !Number.isNaN(Date.parse(value));
         break;
 
       case TemplateFieldType.Number:

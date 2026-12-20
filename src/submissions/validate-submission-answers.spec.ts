@@ -25,6 +25,8 @@ const cases: Array<[TemplateFieldType, unknown, unknown]> = [
   [TemplateFieldType.YesNo, false, 'false'],
   [TemplateFieldType.Dropdown, 'Good', 'Unknown'],
   [TemplateFieldType.Barcode, '001234', 1234],
+  [TemplateFieldType.Location, 'Dock A', 1234],
+  [TemplateFieldType.DateTime, '2026-12-20T17:30:00.000Z', 'not-a-date'],
 ];
 
 describe('Submission answer types', () => {
