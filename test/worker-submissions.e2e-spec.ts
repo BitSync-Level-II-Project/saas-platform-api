@@ -94,7 +94,7 @@ describe('Worker submissions with PostgreSQL', () => {
         version: 1,
         sourceDraftRevision: 1,
         name: template.name,
-        metadata: { warehouse: 'Colombo' },
+        metadata: { site: 'Colombo' },
         fields: [
           { id: 'reading', type: 'number', label: 'Reading', required: true },
           {
@@ -114,7 +114,7 @@ describe('Worker submissions with PostgreSQL', () => {
         version: 2,
         sourceDraftRevision: 2,
         name: template.name,
-        metadata: { warehouse: 'Colombo' },
+        metadata: { site: 'Colombo' },
         fields: [
           {
             id: 'reading',
@@ -160,7 +160,7 @@ describe('Worker submissions with PostgreSQL', () => {
       data: {
         organizationId,
         title: 'Inspect equipment',
-        warehouse: 'Colombo',
+        site: 'Colombo',
         location: 'Machine room',
         dueDate: new Date('2026-11-30'),
         status: 'ASSIGNED',

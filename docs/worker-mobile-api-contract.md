@@ -68,7 +68,7 @@ Proposed list response:
       "code": "TSK-1042",
       "title": "Morning equipment check",
       "status": "ASSIGNED",
-      "warehouse": "Colombo",
+      "site": "Colombo",
       "location": "Machine room",
       "dueDate": "2026-11-30"
     }
@@ -84,7 +84,7 @@ Proposed detail response:
   "code": "TSK-1042",
   "title": "Morning equipment check",
   "status": "ASSIGNED",
-  "warehouse": "Colombo",
+  "site": "Colombo",
   "location": "Machine room",
   "dueDate": "2026-11-30",
   "supervisorName": "Test Supervisor",
