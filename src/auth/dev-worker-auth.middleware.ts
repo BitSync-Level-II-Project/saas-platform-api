@@ -5,6 +5,7 @@ import {
 } from '@nestjs/common';
 import type { NextFunction, Request, Response } from 'express';
 
+import { verifySessionToken } from './auth.crypto.js';
 import {
   DevWorkerAuthService,
   type AuthenticatedUser,
@@ -23,9 +24,24 @@ export class DevWorkerAuthMiddleware implements NestMiddleware {
         const token = header.startsWith('Bearer ')
           ? header.slice('Bearer '.length).trim()
           : '';
-        const verified = token
+        let verified: AuthenticatedUser | null = token
           ? this.authService.verifyAccessToken(token)
           : null;
+
+        if (!verified && token) {
+          const m1Session = verifySessionToken(token);
+          if (m1Session) {
+            verified = {
+              userId: m1Session.sub,
+              organizationId: m1Session.orgId,
+              role: m1Session.role,
+              ...(m1Session.ownerManagerId
+                ? { ownerManagerId: m1Session.ownerManagerId }
+                : {}),
+            };
+          }
+        }
+
         if (!verified) {
           throw new UnauthorizedException({
             code: 'INVALID_CREDENTIALS',

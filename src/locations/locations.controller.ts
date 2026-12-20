@@ -7,46 +7,56 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
+  Req,
 } from '@nestjs/common';
+import type { Request } from 'express';
+import type { AuthenticatedUser } from '../auth/dev-worker-auth.service.js';
 import { CreateLocationDto } from './dto/create-location.dto.js';
 import { UpdateLocationDto } from './dto/update-location.dto.js';
 import { LocationsService } from './locations.service.js';
+
+type RequestWithUser = Request & { user?: AuthenticatedUser };
 
 @Controller('sites/:siteId/locations')
 export class LocationsController {
   constructor(private readonly locationsService: LocationsService) {}
 
-  // 1. List all locations in a site: GET /api/v1/sites/:siteId/locations
   @Get()
   findAll(
     @Param('siteId', new ParseUUIDPipe({ version: '4' }))
     siteId: string,
+    @Req() req?: RequestWithUser,
   ) {
-    return this.locationsService.findAll(siteId);
+    return req?.user
+      ? this.locationsService.findAll(siteId, req.user)
+      : this.locationsService.findAll(siteId);
   }
 
-  // 2. Get a single location: GET /api/v1/sites/:siteId/locations/:id
   @Get(':id')
   findOne(
     @Param('siteId', new ParseUUIDPipe({ version: '4' }))
     siteId: string,
     @Param('id', new ParseUUIDPipe({ version: '4' }))
     id: string,
+    @Req() req?: RequestWithUser,
   ) {
-    return this.locationsService.findOne(siteId, id);
+    return req?.user
+      ? this.locationsService.findOne(siteId, id, req.user)
+      : this.locationsService.findOne(siteId, id);
   }
 
-  // 3. Create a location in a site: POST /api/v1/sites/:siteId/locations
   @Post()
   create(
     @Param('siteId', new ParseUUIDPipe({ version: '4' }))
     siteId: string,
     @Body() dto: CreateLocationDto,
+    @Req() req?: RequestWithUser,
   ) {
-    return this.locationsService.create(siteId, dto);
+    return req?.user
+      ? this.locationsService.create(siteId, dto, req.user)
+      : this.locationsService.create(siteId, dto);
   }
 
-  // 4. Update a location: PATCH /api/v1/sites/:siteId/locations/:id
   @Patch(':id')
   update(
     @Param('siteId', new ParseUUIDPipe({ version: '4' }))
@@ -54,18 +64,23 @@ export class LocationsController {
     @Param('id', new ParseUUIDPipe({ version: '4' }))
     id: string,
     @Body() dto: UpdateLocationDto,
+    @Req() req?: RequestWithUser,
   ) {
-    return this.locationsService.update(siteId, id, dto);
+    return req?.user
+      ? this.locationsService.update(siteId, id, dto, req.user)
+      : this.locationsService.update(siteId, id, dto);
   }
 
-  // 5. Delete a location: DELETE /api/v1/sites/:siteId/locations/:id
   @Delete(':id')
   remove(
     @Param('siteId', new ParseUUIDPipe({ version: '4' }))
     siteId: string,
     @Param('id', new ParseUUIDPipe({ version: '4' }))
     id: string,
+    @Req() req?: RequestWithUser,
   ) {
-    return this.locationsService.remove(siteId, id);
+    return req?.user
+      ? this.locationsService.remove(siteId, id, req.user)
+      : this.locationsService.remove(siteId, id);
   }
 }

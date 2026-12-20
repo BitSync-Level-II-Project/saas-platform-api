@@ -1,177 +1,123 @@
-# SiteTrace Backend — Module 5: Events, Alerts, Notifications & Audit Trails
+# SiteTrace API
 
-**Author:** Member 05 — Nelithma (Index: 245057J)  
-**Team:** BitSync (ITM 01) — IS 2901 Software Development Project  
-**Client:** Nagarro  
-**Branch:** `feature/alerts-audit-api` (based on `origin/chore/api-foundation`)
+SiteTrace is a field operations platform for managing warehouses, assigning work, collecting structured data, and reviewing results. This repository provides the shared NestJS backend for the web and mobile clients. It uses TypeScript, Prisma, and PostgreSQL.
 
----
+| Repository | Role | Integration branch |
+| --- | --- | --- |
+| [SiteTrace Web](https://github.com/BitSync-Level-II-Project/saas-platform-web) | Browser workspace for managers and supervisors | `chore/web-foundation` |
+| [SiteTrace API](https://github.com/BitSync-Level-II-Project/saas-platform-api) | Shared API, data model, and database migrations | `chore/api-foundation` |
+| [SiteTrace Mobile](https://github.com/BitSync-Level-II-Project/saas-platform-mobile) | Worker task and form capture app | `main` |
 
-## 1. Overview
-Module 5 provides the real-time event processing and operational governance spine for SiteTrace:
-- **Operational Event Ingestion**: Ingests field inspection and stationed phone telemetry data with idempotency (`clientEventId` deduplication).
-- **Dynamic Rule Engine**: Evaluates incoming readings against configurable multi-tenant conditions (`GT`, `GTE`, `LT`, `LTE`, `EQ`, `NEQ`, `BETWEEN`) with cooldown throttling (`cooldownMinutes`) to prevent alert flooding.
-- **Alert Lifecycle State Machine**: Tracks alert status (`NEW` -> `ACKNOWLEDGED` -> `ESCALATED` / `RESOLVED`), action logs, escalation levels, and mandatory notes.
-- **In-App Notifications**: Automatically dispatches alerts to targeted roles (`SUPERVISOR`, `MANAGER`), tracks unread badges, and supports user notification preferences.
-- **Immutable Operational Audit Trail**: Append-only log recording actor, role, action, resource, timestamp, and JSON diffs (`before` / `after`).
-- **Reference Data Provider**: Supplies warehouse sites, locations, stationed devices, and templates to immediately feed frontend UI dropdowns.
+## Available on the API foundation
 
----
+| Area | Current behavior |
+| --- | --- |
+| Templates | List, create and update drafts, publish by draft revision, and retrieve immutable published snapshots. |
+| Warehouses and locations | Warehouse CRUD, nested location CRUD, and warehouse location counts. The foundation includes the PostgreSQL location migration. |
+| Submissions | Storage models for submissions, attempts, reviews, and validation/retry helpers are present. Authenticated submission and review routes are not yet available on the foundation branch. |
+| Tasks and authentication | Worker task lookup, assignment integration, and authenticated manager and worker flows are still being integrated. |
 
-## 2. Directory Structure
+The template, warehouse, and location routes use a local development context. The development flags and IDs below are for local use only; they are not user authentication or production permissions.
 
-```
-src/alerts/
-├── dto/
-│   ├── alert.dto.ts              # Validation DTOs for alerts and actions
-│   ├── audit-log.dto.ts          # Validation DTOs for audit logs
-│   ├── event.dto.ts              # Ingest event & result DTOs
-│   ├── notification.dto.ts       # Notification & preference DTOs
-│   └── rule.dto.ts               # Automation rule CRUD & filter DTOs
-├── engine/
-│   ├── rule-evaluator.ts         # Math operator comparisons, path lookup & message formatting
-│   └── rule-evaluator.spec.ts    # Unit test suite for evaluator engine
-├── alerts.controller.ts          # /api/v1/alerts endpoints
-├── alerts.service.ts             # Alert lifecycle state machine
-├── alerts.service.spec.ts        # Unit test suite for state machine
-├── alerts.module.ts              # NestJS Module definition
-├── automation-rules.controller.ts# /api/v1/automation-rules endpoints
-├── automation-rules.service.ts   # Rule management service
-├── events.controller.ts          # /api/v1/events endpoints
-├── events.service.ts             # Ingestion, deduplication & rule execution
-├── events.service.spec.ts        # Unit test suite for ingestion & cooldown
-├── notifications.controller.ts   # /api/v1/notifications endpoints
-├── notifications.service.ts      # In-app notification delivery & preferences
-├── audit-logs.controller.ts      # /api/v1/audit-logs endpoints
-├── audit-logs.service.ts         # Append-only audit logger
-├── reference.controller.ts       # /api/v1/reference endpoint
-├── reference.service.ts          # Aggregates sites, devices & templates
-├── tenant-context.service.ts     # Multi-tenant and user context resolver
-└── types.ts                      # Shared types aligning with frontend UI
-```
+## Run locally
 
----
+**Prerequisites:** Git, Node.js 24 (see [`.nvmrc`](./.nvmrc)), npm, and a running local PostgreSQL instance. CI uses PostgreSQL 17; Docker is not required for local development.
 
-## 3. Database & Local Setup
-
-### 3.1 Environment Configuration (`.env`)
-Use Node.js 24 and a local PostgreSQL database. On first setup in PowerShell, run `Copy-Item .env.example .env` from the API folder. Set `DATABASE_URL` to your database name, role and password. Keep `.env` on your machine.
-
-```env
-PORT=3000
-HOST=127.0.0.1
-FRONTEND_ORIGIN=http://localhost:5173
-DATABASE_URL="postgresql://sitetrace:YOUR_PASSWORD@127.0.0.1:5432/sitetrace_dev"
-NODE_ENV=development
-ENABLE_ALERTS_DEV_API=true
-ENABLE_TEMPLATE_DEV_API=true
-ENABLE_WAREHOUSE_DEV_API=true
-DEV_ORGANIZATION_ID=local-demo-org
-DEV_USER_ID=u-manager
-```
-
-The default dashboard user is `u-manager`. High and critical rules notify this user and `u-supervisor` by default. Use the `x-user-id: u-supervisor` request header to inspect the supervisor inbox locally. The alerts routes require development mode and `ENABLE_ALERTS_DEV_API=true`.
-
-### Shared Supabase development
-
-Get the PostgreSQL session pooler URI (port 5432) from the team's Supabase project. Download the project root certificate from Database Settings. Set DATABASE_URL in the API's ignored .env using the commented example in .env.example. Percent-encode the password and the absolute certificate path separately. In PowerShell, [Uri]::EscapeDataString() can encode each value. The API and Prisma CLI use the same environment setting.
-
-Enable the alerts, warehouse, template and task development flags in .env.example and use the team's organization and user IDs. With DEV_USER_ID=local-demo-manager, manager alert notifications addressed to u-manager can be read using the x-user-id: u-manager request header.
-
-Start the API with npm run start:dev. In the dashboard's .env.local, set VITE_USE_MOCK=false and VITE_API_URL=http://127.0.0.1:3000/api/v1, then start Vite on http://localhost:5173. A successful GET /api/v1/automation-rules verifies a database-backed API read. Saving a rule in the live dashboard writes to the configured database.
-
-TypeScript edits reload the local development server. Database schema changes use tracked Prisma migrations. Check npx prisma migrate status and coordinate npx prisma migrate deploy for the shared database. Run end-to-end tests against a separate test database.
-
-### 3.2 Install Dependencies & Apply Migrations
 ```bash
-# 1. Install packages matching committed lockfile
+git clone --branch chore/api-foundation https://github.com/BitSync-Level-II-Project/saas-platform-api.git
+cd saas-platform-api
 npm ci
-
-# 2. Apply migrations to your local PostgreSQL database
-npx prisma migrate deploy
-
-# 3. Generate Prisma client
-npx prisma generate
 ```
 
----
+Create a local PostgreSQL login and an empty database it owns. If you already have a local database and credentials, reuse them and skip the creation commands. For a fresh setup, open `psql -U postgres -d postgres` (replace `postgres` after `-U` if you use a different local administrator) and run:
 
-## 4. Running the Application & Tests
+```sql
+CREATE ROLE sitetrace LOGIN;
+\password sitetrace
+CREATE DATABASE sitetrace_dev OWNER sitetrace;
+CREATE DATABASE sitetrace_test OWNER sitetrace;
+```
+
+In the API repo root, copy [`.env.example`](./.env.example) to `.env` and update `DATABASE_URL` to match your login and database. The table lists the local defaults.
+
+| Variable | Local setting |
+| --- | --- |
+| `DATABASE_URL` | `postgresql://sitetrace:YOUR_PASSWORD@127.0.0.1:5432/sitetrace_dev` |
+| `PORT` | `3000` |
+| `FRONTEND_ORIGIN` | `http://localhost:5173` (must match the actual web origin) |
+| `NODE_ENV` | `development` |
+| `ENABLE_TEMPLATE_DEV_API` | `true` to enable the local template routes |
+| `ENABLE_WAREHOUSE_DEV_API` | `true` to enable the local warehouse and location routes |
+| `DEV_ORGANIZATION_ID` | `local-demo-org` |
+| `DEV_USER_ID` | `local-demo-manager` |
+
+Replace `YOUR_PASSWORD` with your local password. URL-encode reserved characters in the password and do not commit `.env`. Apply the migrations already committed to the branch, generate the Prisma client, then start the server:
 
 ```bash
-# Build and run unit tests
-npm run build
-npm test
-
-# Run the HTTP tests against a dedicated local PostgreSQL test database.
-# Apply the migrations to that database before running the suite.
-npm run test:e2e
-
-# Start the development server on 127.0.0.1
+npx prisma migrate deploy
+npm run prisma:generate
 npm run start:dev
-
-# Run linter
-npm run lint
 ```
 
-For the HTTP tests, point `DATABASE_URL` at a dedicated local PostgreSQL database and run `npx prisma migrate deploy` with that same setting. The suite exercises application health, templates, and the Member 5 alert workflow, including a simulated reading, duplicate detection, notification delivery, and audit history.
+The base URL is `http://localhost:3000/api/v1`. Open [the health route](http://localhost:3000/api/v1/health) to check startup. If startup fails, check the PostgreSQL service and connection settings first. If health works but development routes are missing, check the development flags and restart the API.
 
-With the development server running, check it from a second PowerShell window with `Invoke-RestMethod http://127.0.0.1:3000/api/v1/health`. The example configuration uses loopback and allows the local dashboard at `http://localhost:5173`.
+## HTTP routes
 
----
+The paths below are relative to `/api/v1`.
 
-## 5. REST API Documentation (`/api/v1`)
+| Methods | Path | Purpose |
+| --- | --- | --- |
+| GET | `/health` | Service health |
+| GET, POST | `/templates` | List templates or create a draft |
+| GET, PATCH | `/templates/:id` | Read template details or save a draft revision |
+| POST | `/templates/:id/publish` | Publish the current draft revision |
+| GET | `/templates/:id/published` | Read the published snapshot |
+| GET, POST | `/warehouses` | List or create warehouses |
+| GET, PATCH, DELETE | `/warehouses/:id` | Read, update, or delete a warehouse |
+| GET, POST | `/warehouses/:warehouseId/locations` | List or create locations within a warehouse |
+| GET, PATCH, DELETE | `/warehouses/:warehouseId/locations/:id` | Read, update, or delete a location |
 
-### Automation Rules (`/api/v1/automation-rules`)
-* `GET /api/v1/automation-rules`: List rules with pagination (`page`, `pageSize`), search, and filters (`siteId`, `templateId`, `enabled`).
-* `GET /api/v1/automation-rules/:id`: Get rule details.
-* `POST /api/v1/automation-rules`: Create rule.
-* `PATCH /api/v1/automation-rules/:id`: Update rule fields.
-* `PATCH /api/v1/automation-rules/:id/enabled`: Toggle rule active state (`{ enabled: boolean }`).
-* `DELETE /api/v1/automation-rules/:id`: Soft delete rule (`{ reason: string }`).
+- [Template verification and Postman instructions](./docs/template-api-verification.md) · [Postman collection](./postman/SiteTrace-Templates.postman_collection.json)
+- [Warehouse and location verification](./docs/warehouse-location-api-verification.md)
+- [Worker mobile API contract](./docs/worker-mobile-api-contract.md) and [submission API contract](./docs/submission-api-contract.md) describe proposed flows. A contract in this repository does not mean its endpoints are deployed or runnable on this branch.
 
-### Operational Events (`/api/v1/events`)
-* `POST /api/v1/events`: Ingest operational event from edge phone.
-  - Body: `{ clientEventId, sourceType, deviceId, siteId, locationId, templateId, payload, occurredAt }`
-  - Response: `{ id, duplicate: boolean, alertsCreated: string[] }`
+## Tests
 
-### Alerts (`/api/v1/alerts`)
-* `GET /api/v1/alerts`: List alerts with pagination, status, severity, and site filters.
-* `GET /api/v1/alerts/:id`: Get full alert details with triggering rule, raw event, and action timeline.
-* `POST /api/v1/alerts/:id/acknowledge`: Transition alert from `NEW` to `ACKNOWLEDGED`.
-* `POST /api/v1/alerts/:id/escalate`: Transition alert to `ESCALATED` (requires `{ note }`, increments level, notifies manager).
-* `POST /api/v1/alerts/:id/resolve`: Transition alert to `RESOLVED` (requires `{ note }`, notifies supervisor).
+Set `DATABASE_URL` to the separate local `sitetrace_test` database before applying migrations and running end-to-end tests. In a separate PowerShell terminal, replace the password in the example and set the variable for that terminal only:
 
-### Notifications (`/api/v1/notifications`)
-* `GET /api/v1/notifications`: List current user's notifications.
-* `GET /api/v1/notifications/unread-count`: Returns `{ count: number }`.
-* `PATCH /api/v1/notifications/:id/read`: Mark single notification as read.
-* `PATCH /api/v1/notifications/read-all`: Mark all notifications as read.
-* `GET /api/v1/notifications/preferences`: Get notification delivery preferences.
-* `PUT /api/v1/notifications/preferences`: Update preferences (`emailEnabled`, `inAppEnabled`, `minSeverity`).
+```powershell
+$env:DATABASE_URL = 'postgresql://sitetrace:YOUR_PASSWORD@127.0.0.1:5432/sitetrace_test'
+```
 
-### Audit Logs (`/api/v1/audit-logs`)
-* `GET /api/v1/audit-logs`: List immutable audit records with filters (`search`, `action`, `resourceType`, `page`, `pageSize`).
+```bash
+npx prisma migrate deploy
+npm run check:all
+```
 
-### Reference Data (`/api/v1/reference`)
-* `GET /api/v1/reference`: Returns current tenant, warehouses/sites, functional locations, stationed devices, and templates.
+Close the test terminal before starting the development API from a fresh one, so it reads the development database URL from `.env` again.
 
----
+| Command | What it checks |
+| --- | --- |
+| `npm run check` | Generate the Prisma client and build the NestJS app |
+| `npm run lint` | Lint API sources and tests |
+| `npm test` | Run the unit tests |
+| `npm run test:e2e` | Run the end-to-end tests against PostgreSQL |
+| `npm run check:all` | Run build, lint, unit tests, and end-to-end tests |
 
-## 6. Connecting to Your Frontend UI
+GitHub [API CI](./.github/workflows/ci.yml) uses its own PostgreSQL service and applies migrations before database tests. On Windows PowerShell, use `npm.cmd` and `npx.cmd` if the PowerShell wrappers are blocked.
 
-In the React dashboard project folder:
-1. In the `.env` file, switch to the real backend:
-   ```env
-   VITE_USE_MOCK=false
-   VITE_API_URL=http://127.0.0.1:3000/api/v1
-   ```
-2. Start the backend:
-   ```bash
-   npm run start:dev
-   ```
-3. Start the frontend:
-   ```bash
-   npm run dev
-   ```
-The frontend UI will now communicate directly with your NestJS backend and PostgreSQL database!
+## Project layout
+
+| Path | Purpose |
+| --- | --- |
+| [`src/templates/`](./src/templates), [`src/warehouses/`](./src/warehouses), [`src/locations/`](./src/locations) | HTTP controllers, business logic, and request types |
+| [`src/submissions/`](./src/submissions) | Submission validation, workflow, and retry logic |
+| [`src/prisma/`](./src/prisma) | Prisma database connection for NestJS |
+| [`prisma/`](./prisma) | Database schema and committed migrations |
+| [`test/`](./test) | End-to-end specifications |
+
+## Contribute
+
+Use your existing API feature branch and target `chore/api-foundation` with your PR. Use `main` for reviewed project milestones. Include the Jira issue, affected routes, migration details, and test evidence. If a change relies on another PR or uses identity fixtures, describe that explicitly. Review data model changes alongside their migration and both client contracts where applicable.
+
+[BitSync Jira board](https://gunasekarapdvp.atlassian.net/jira/software/projects/SCRUM/boards/1)

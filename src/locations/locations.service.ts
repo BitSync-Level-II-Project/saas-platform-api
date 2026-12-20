@@ -4,6 +4,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import type { AuthenticatedUser } from '../auth/dev-worker-auth.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { CreateLocationDto } from './dto/create-location.dto.js';
 import type { UpdateLocationDto } from './dto/update-location.dto.js';
@@ -41,20 +42,51 @@ export class LocationsService {
     return { organizationId, userId };
   }
 
+  private resolveContext(authenticatedUser?: AuthenticatedUser) {
+    if (authenticatedUser?.organizationId && authenticatedUser?.userId) {
+      const allowedCreatorIds = Array.from(
+        new Set([
+          authenticatedUser.userId,
+          ...(authenticatedUser.ownerManagerId ? [authenticatedUser.ownerManagerId] : []),
+        ]),
+      );
+      return {
+        organizationId: authenticatedUser.organizationId,
+        userId: authenticatedUser.userId,
+        scopedToUser: authenticatedUser.role !== 'COMPANY_ADMIN',
+        allowedCreatorIds,
+      };
+    }
+    return {
+      ...this.getDevelopmentContext(),
+      scopedToUser: false,
+      allowedCreatorIds: [] as string[],
+    };
+  }
+
   private async assertSiteExists(
     siteId: string,
-    organizationId: string,
+    context: {
+      organizationId: string;
+      userId: string;
+      scopedToUser: boolean;
+      allowedCreatorIds: string[];
+    },
   ) {
     const site = await this.prisma.site.findUnique({
       where: {
         id_organizationId: {
           id: siteId,
-          organizationId,
+          organizationId: context.organizationId,
         },
       },
     });
 
-    if (!site) {
+    if (
+      !site ||
+      (context.scopedToUser &&
+        (!site.createdById || !context.allowedCreatorIds.includes(site.createdById)))
+    ) {
       throw new NotFoundException(
         `Site with ID "${siteId}" not found.`,
       );
@@ -64,9 +96,9 @@ export class LocationsService {
   }
 
   // 1. Get all locations for a specific site
-  async findAll(siteId: string) {
-    const context = this.getDevelopmentContext();
-    await this.assertSiteExists(siteId, context.organizationId);
+  async findAll(siteId: string, authenticatedUser?: AuthenticatedUser) {
+    const context = this.resolveContext(authenticatedUser);
+    await this.assertSiteExists(siteId, context);
 
     const locations = await this.prisma.location.findMany({
       where: {
@@ -89,9 +121,9 @@ export class LocationsService {
   }
 
   // 2. Get a single location by ID within a site
-  async findOne(siteId: string, id: string) {
-    const context = this.getDevelopmentContext();
-    await this.assertSiteExists(siteId, context.organizationId);
+  async findOne(siteId: string, id: string, authenticatedUser?: AuthenticatedUser) {
+    const context = this.resolveContext(authenticatedUser);
+    await this.assertSiteExists(siteId, context);
 
     const location = await this.prisma.location.findFirst({
       where: {
@@ -121,9 +153,13 @@ export class LocationsService {
   }
 
   // 3. Create a new location under a site
-  async create(siteId: string, dto: CreateLocationDto) {
-    const context = this.getDevelopmentContext();
-    await this.assertSiteExists(siteId, context.organizationId);
+  async create(
+    siteId: string,
+    dto: CreateLocationDto,
+    authenticatedUser?: AuthenticatedUser,
+  ) {
+    const context = this.resolveContext(authenticatedUser);
+    await this.assertSiteExists(siteId, context);
 
     const location = await this.prisma.location.create({
       data: {
@@ -154,9 +190,14 @@ export class LocationsService {
   }
 
   // 4. Update an existing location
-  async update(siteId: string, id: string, dto: UpdateLocationDto) {
-    const context = this.getDevelopmentContext();
-    await this.assertSiteExists(siteId, context.organizationId);
+  async update(
+    siteId: string,
+    id: string,
+    dto: UpdateLocationDto,
+    authenticatedUser?: AuthenticatedUser,
+  ) {
+    const context = this.resolveContext(authenticatedUser);
+    await this.assertSiteExists(siteId, context);
 
     const existing = await this.prisma.location.findFirst({
       where: {
@@ -215,9 +256,9 @@ export class LocationsService {
   }
 
   // 5. Delete a location
-  async remove(siteId: string, id: string) {
-    const context = this.getDevelopmentContext();
-    await this.assertSiteExists(siteId, context.organizationId);
+  async remove(siteId: string, id: string, authenticatedUser?: AuthenticatedUser) {
+    const context = this.resolveContext(authenticatedUser);
+    await this.assertSiteExists(siteId, context);
 
     const existing = await this.prisma.location.findFirst({
       where: {
