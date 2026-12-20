@@ -13,10 +13,7 @@ import { isUUID, validateSync } from 'class-validator';
 
 import { MediaService } from '../media/media.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import {
-  resolveStationExpectedLabel,
-  TasksService,
-} from '../tasks/tasks.service.js';
+import { TasksService } from '../tasks/tasks.service.js';
 import {
   TemplateFieldDto,
   TemplateFieldType,
@@ -161,18 +158,8 @@ function mapStoredAnswers(
     if (item && typeof item === 'object' && !Array.isArray(item)) {
       const record = item as Record<string, unknown>;
       if (typeof record.fieldId === 'string') {
-        const isFallbackPhoto =
-          record.fieldId === 'station_photo' &&
-          typeof record.value === 'string' &&
-          record.value.trim().startsWith('orgs/');
-        const label =
-          fieldLabels.get(record.fieldId) ??
-          (isFallbackPhoto
-            ? 'Captured photo'
-            : record.fieldId === 'station_label'
-              ? 'Scanned label'
-              : record.fieldId);
-        if (photoFieldIds.has(record.fieldId) || isFallbackPhoto) {
+        const label = fieldLabels.get(record.fieldId) ?? record.fieldId;
+        if (photoFieldIds.has(record.fieldId)) {
           if (typeof record.value === 'string' && record.value.trim()) {
             photoEntries.push({
               id: record.fieldId,
@@ -594,184 +581,6 @@ export class SubmissionsService {
         };
       },
       { isolationLevel: 'ReadCommitted' },
-    );
-  }
-
-  async recordStationCapture(
-    station: { organizationId: string; userId: string },
-    dto: {
-      captureId: string;
-      taskId: string;
-      versionId: string;
-      label: string;
-      capturedAt: string;
-    },
-    file: { buffer: Buffer; mimetype?: string },
-  ) {
-    if (!isUUID(dto.captureId) || !isUUID(dto.taskId) || !isUUID(dto.versionId)) {
-      throw new BadRequestException('Invalid capture identifiers.');
-    }
-
-    const organizationId = station.organizationId;
-    const captureId = dto.captureId.toLowerCase();
-    const taskId = dto.taskId.toLowerCase();
-    const versionId = dto.versionId.toLowerCase();
-    const scannedLabel = dto.label.trim();
-
-    return this.prisma.$transaction(
-      async (tx) => {
-        await tx.$queryRaw`
-          SELECT 1 AS locked
-          FROM pg_advisory_xact_lock(
-            hashtext(${organizationId}), hashtext(${captureId})
-          )
-        `;
-
-        const existing = await tx.submissionAttempt.findUnique({
-          where: {
-            organizationId_clientAttemptId: {
-              organizationId,
-              clientAttemptId: captureId,
-            },
-          },
-          include: { submission: true },
-        });
-
-        if (existing) {
-          if (
-            existing.submittedById !== station.userId ||
-            existing.submission.taskId !== taskId ||
-            existing.submission.templateVersionId !== versionId
-          ) {
-            throw new ConflictException(
-              'This capture ID was already used for another capture.',
-            );
-          }
-          return {
-            created: false,
-            receipt: {
-              captureId,
-              receivedAt: existing.submittedAt.toISOString(),
-            },
-          };
-        }
-
-        const lockedRows = await tx.$queryRaw<
-          { number: number; instructions: string }[]
-        >`
-          SELECT "number", "instructions" FROM tasks
-          WHERE id = ${taskId}::uuid
-            AND "organizationId" = ${organizationId}
-            AND "assigneeType"::text = 'STATIONED_PHONE'
-            AND "assigneeId" = ${station.userId}
-            AND "archivedAt" IS NULL
-          FOR UPDATE
-        `;
-        if (lockedRows.length === 0) {
-          throw new ConflictException('Assigned station task unavailable.');
-        }
-
-        const task = await this.tasks.getSubmissionContext(
-          {
-            organizationId,
-            taskId,
-            workerId: station.userId,
-            assigneeType: 'STATIONED_PHONE',
-          },
-          tx,
-        );
-
-        if (task.templateVersionId !== versionId) {
-          throw versionMismatch();
-        }
-        if (task.status !== 'ASSIGNED' && task.status !== 'IN_PROGRESS') {
-          throw new ConflictException('This task already received a capture.');
-        }
-
-        const expectedLabel = resolveStationExpectedLabel(lockedRows[0]);
-        if (scannedLabel !== expectedLabel) {
-          throw new ConflictException(
-            'Scanned label does not match the assigned task.',
-          );
-        }
-
-        if (!this.media) {
-          throw new ServiceUnavailableException(
-            'AWS S3 media storage is not configured.',
-          );
-        }
-
-        const { objectKey } = await this.media.uploadBuffer({
-          organizationId,
-          taskId,
-          buffer: file.buffer,
-          contentType: file.mimetype || 'image/jpeg',
-        });
-
-        const form = await this.templates.findPublishedVersionForTask(
-          { organizationId, templateVersionId: task.templateVersionId },
-          tx,
-        );
-        const fields = readPublishedFields(form.fields);
-
-        const answers: Array<{ fieldId: string; value: string }> = [];
-        let hasBarcodeField = false;
-        let hasPhotoField = false;
-        for (const field of fields) {
-          if (field.type === TemplateFieldType.Barcode) {
-            hasBarcodeField = true;
-            answers.push({ fieldId: field.id, value: scannedLabel });
-          } else if (field.type === TemplateFieldType.Photo) {
-            hasPhotoField = true;
-            answers.push({ fieldId: field.id, value: objectKey });
-          }
-        }
-        if (!hasBarcodeField) {
-          answers.push({ fieldId: 'station_label', value: scannedLabel });
-        }
-        if (!hasPhotoField) {
-          answers.push({ fieldId: 'station_photo', value: objectKey });
-        }
-
-        const submission = await tx.submission.upsert({
-          where: { organizationId_taskId: { organizationId, taskId } },
-          create: { organizationId, taskId, templateVersionId: versionId },
-          update: {},
-        });
-        if (submission.templateVersionId !== versionId) {
-          throw versionMismatch();
-        }
-
-        const previous = await tx.submissionAttempt.findFirst({
-          where: { organizationId, submissionId: submission.id },
-          orderBy: { attemptNumber: 'desc' },
-          select: { attemptNumber: true },
-        });
-        const attempt = await tx.submissionAttempt.create({
-          data: {
-            organizationId,
-            submissionId: submission.id,
-            submittedById: station.userId,
-            clientAttemptId: captureId,
-            attemptNumber: (previous?.attemptNumber ?? 0) + 1,
-            answers,
-          },
-        });
-
-        await this.tasks.applyWorkflowEvent(
-          { organizationId, taskId, event: 'SUBMITTED' },
-          tx,
-        );
-
-        return {
-          created: true,
-          receipt: {
-            captureId,
-            receivedAt: attempt.submittedAt.toISOString(),
-          },
-        };
-      },
-      { isolationLevel: 'ReadCommitted', timeout: 10000 },
     );
   }
 }

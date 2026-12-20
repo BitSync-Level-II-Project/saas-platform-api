@@ -59,11 +59,11 @@ export class MediaService {
     return { client: this.client, bucket: cfg.bucket };
   }
 
-  private prepareUploadTarget(
-    organizationId: string,
-    taskId: string,
-    rawContentType?: string,
-  ) {
+  async createUploadUrl(params: {
+    organizationId: string;
+    taskId: string;
+    contentType?: string;
+  }) {
     const s3 = this.getClient();
     if (!s3) {
       throw new ServiceUnavailableException(
@@ -71,7 +71,7 @@ export class MediaService {
       );
     }
 
-    const contentType = (rawContentType || 'image/jpeg')
+    const contentType = (params.contentType || 'image/jpeg')
       .trim()
       .toLowerCase();
     const ext = ALLOWED_TYPES[contentType];
@@ -81,20 +81,7 @@ export class MediaService {
       );
     }
 
-    const objectKey = `orgs/${organizationId}/tasks/${taskId.toLowerCase()}/${randomUUID()}.${ext}`;
-    return { s3, objectKey, contentType };
-  }
-
-  async createUploadUrl(params: {
-    organizationId: string;
-    taskId: string;
-    contentType?: string;
-  }) {
-    const { s3, objectKey, contentType } = this.prepareUploadTarget(
-      params.organizationId,
-      params.taskId,
-      params.contentType,
-    );
+    const objectKey = `orgs/${params.organizationId}/tasks/${params.taskId.toLowerCase()}/${randomUUID()}.${ext}`;
     const command = new PutObjectCommand({
       Bucket: s3.bucket,
       Key: objectKey,
@@ -111,33 +98,6 @@ export class MediaService {
       contentType,
       expiresIn: UPLOAD_EXPIRES_SECONDS,
     };
-  }
-
-  async uploadBuffer(params: {
-    organizationId: string;
-    taskId: string;
-    buffer: Buffer;
-    contentType?: string;
-  }): Promise<{ objectKey: string }> {
-    if (!params.buffer || params.buffer.length === 0) {
-      throw new BadRequestException('Captured photo is empty.');
-    }
-
-    const { s3, objectKey, contentType } = this.prepareUploadTarget(
-      params.organizationId,
-      params.taskId,
-      params.contentType,
-    );
-    await s3.client.send(
-      new PutObjectCommand({
-        Bucket: s3.bucket,
-        Key: objectKey,
-        Body: params.buffer,
-        ContentType: contentType,
-      }),
-    );
-
-    return { objectKey };
   }
 
   async getReadUrl(objectKey: string): Promise<string | null> {
