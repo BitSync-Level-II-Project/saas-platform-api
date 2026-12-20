@@ -35,6 +35,30 @@ const ASSIGNEE_LABEL = {
 
 // Task.number is a PostgreSQL INTEGER, so it cannot be larger than this.
 const MAX_TASK_NUMBER = 2_147_483_647;
+const STATION_DUE_GRACE_MS = 30 * 60 * 60 * 1000;
+
+export function resolveStationExpectedLabel(task: {
+  number: number;
+  instructions?: string | null;
+}): string {
+  const instructions = task.instructions?.trim();
+  if (instructions) {
+    if (
+      instructions.length <= 64 &&
+      !instructions.includes('\n') &&
+      !instructions.includes('\r')
+    ) {
+      return instructions;
+    }
+    const tagged = /^(?:expected|label|code)\s*[:=]\s*([^\s]+)/im.exec(
+      instructions,
+    );
+    if (tagged?.[1]) {
+      return tagged[1].trim();
+    }
+  }
+  return `TSK-${1000 + task.number}`;
+}
 
 // Single source of truth for the review workflow.
 // Worker submits -> In review. Approve -> Complete. Reject -> In progress.
@@ -531,5 +555,39 @@ export class TasksService {
       },
       taskId,
     );
+  }
+
+  async findStationSessionState(
+    actor: { organizationId: string; assigneeId: string },
+    stationName: string,
+  ) {
+    const task = await this.prisma.task.findFirst({
+      where: {
+        organizationId: actor.organizationId,
+        assigneeType: 'STATIONED_PHONE',
+        assigneeId: actor.assigneeId,
+        status: { in: ['ASSIGNED', 'IN_PROGRESS'] },
+        archivedAt: null,
+      },
+      orderBy: [{ dueDate: 'asc' }, { createdAt: 'desc' }],
+    });
+
+    if (!task) {
+      return { station: stationName, task: null };
+    }
+
+    return {
+      station: stationName,
+      task: {
+        id: task.id,
+        versionId: task.templateVersionId,
+        title: task.title,
+        expected: resolveStationExpectedLabel(task),
+        expires: task.dueDate.getTime() + STATION_DUE_GRACE_MS,
+        context: {
+          location: task.location?.trim() || task.site?.trim() || 'Station',
+        },
+      },
+    };
   }
 }
