@@ -23,9 +23,12 @@ import type { CreateSubmissionDto } from './dto/create-submission.dto.js';
 import { isMatchingAttemptRetry } from './is-matching-attempt-retry.js';
 import { validateSubmissionAnswers } from './validate-submission-answers.js';
 
+import type { FieldAssigneeRole } from '../auth/field-assignee.js';
+
 export type WorkerContext = {
   organizationId: string;
   userId: string;
+  assigneeType?: FieldAssigneeRole;
 };
 
 export type ManagerReadContext = {
@@ -419,6 +422,7 @@ export class SubmissionsService {
     if (!isUUID(dto.taskId)) throw taskUnavailable();
 
     const organizationId = worker.organizationId;
+    const assigneeType = worker.assigneeType ?? 'WORKER';
     const taskId = dto.taskId.toLowerCase();
     const templateVersionId = dto.templateVersionId.toLowerCase();
     const clientAttemptId = dto.clientAttemptId.toLowerCase();
@@ -440,7 +444,7 @@ export class SubmissionsService {
         SELECT id FROM tasks
         WHERE id = ${taskId}::uuid
           AND "organizationId" = ${organizationId}
-          AND "assigneeType" = 'WORKER'
+          AND "assigneeType"::text = ${assigneeType}
           AND "assigneeId" = ${worker.userId}
           AND "archivedAt" IS NULL
         FOR UPDATE
@@ -448,7 +452,12 @@ export class SubmissionsService {
         if (rows.length === 0) throw taskUnavailable();
 
         const task = await this.tasks.getSubmissionContext(
-          { organizationId, taskId, workerId: worker.userId },
+          {
+            organizationId,
+            taskId,
+            workerId: worker.userId,
+            assigneeType,
+          },
           tx,
         );
 

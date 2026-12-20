@@ -1,5 +1,11 @@
 import type { AssigneeType, TaskStatus } from '../generated/prisma/enums.js';
 
+export type TaskAssigneeActor = {
+  organizationId: string;
+  assigneeType: AssigneeType;
+  assigneeId: string;
+};
+
 // What the submission module needs to know about a task.
 export interface TaskSubmissionContext {
   taskId: string;

@@ -10,12 +10,16 @@ import { ConfigService } from '@nestjs/config';
 import { isUUID } from 'class-validator';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { Prisma } from '../generated/prisma/client.js';
-import type { TaskStatus } from '../generated/prisma/enums.js';
+import type { AssigneeType, TaskStatus } from '../generated/prisma/enums.js';
 import type { AssignTaskDto } from './dto/assign-task.dto.js';
 import type { CreateTaskDto } from './dto/create-task.dto.js';
 import type { ListTasksDto } from './dto/list-tasks.dto.js';
 import type { UpdateTaskDto } from './dto/update-task.dto.js';
-import type { TaskSubmissionContext, TaskWorkflowEvent } from './tasks.types.js';
+import type {
+  TaskAssigneeActor,
+  TaskSubmissionContext,
+  TaskWorkflowEvent,
+} from './tasks.types.js';
 
 const STATUS_LABEL = {
   ASSIGNED: 'Assigned',
@@ -318,7 +322,12 @@ export class TasksService {
   // task does not exist in this organization, and ForbiddenException if a
   // workerId is given and the task is not assigned to that worker.
   async getSubmissionContext(
-    params: { organizationId: string; taskId: string; workerId?: string },
+    params: {
+      organizationId: string;
+      taskId: string;
+      workerId?: string;
+      assigneeType?: AssigneeType;
+    },
     tx?: Prisma.TransactionClient,
   ): Promise<TaskSubmissionContext> {
     const db: Prisma.TransactionClient = tx ?? this.prisma;
@@ -345,9 +354,13 @@ export class TasksService {
     }
 
     const assignedWorkerId = task.assigneeType === 'WORKER' ? task.assigneeId : null;
+    const expectedType = params.assigneeType ?? 'WORKER';
 
-    if (params.workerId !== undefined && assignedWorkerId !== params.workerId) {
-      throw new ForbiddenException('This task is not assigned to the worker.');
+    if (
+      params.workerId !== undefined &&
+      (task.assigneeType !== expectedType || task.assigneeId !== params.workerId)
+    ) {
+      throw new ForbiddenException('This task is not assigned to the caller.');
     }
 
     return {
@@ -402,16 +415,13 @@ export class TasksService {
     return rule.to;
   }
 
-  // Worker-scoped task list matching docs/worker-mobile-api-contract.md
-  async findAssignedToWorker(worker: {
-    organizationId: string;
-    userId: string;
-  }) {
+  // Worker and stationed-phone task list matching docs/worker-mobile-api-contract.md
+  async findAssignedToAssignee(actor: TaskAssigneeActor) {
     const tasks = await this.prisma.task.findMany({
       where: {
-        organizationId: worker.organizationId,
-        assigneeType: 'WORKER',
-        assigneeId: worker.userId,
+        organizationId: actor.organizationId,
+        assigneeType: actor.assigneeType,
+        assigneeId: actor.assigneeId,
         archivedAt: null,
       },
       orderBy: [{ dueDate: 'asc' }, { createdAt: 'desc' }],
@@ -430,11 +440,19 @@ export class TasksService {
     };
   }
 
-  // Worker-scoped task detail + pinned published form matching docs/worker-mobile-api-contract.md
-  async findOneAssignedToWorker(
-    worker: { organizationId: string; userId: string },
-    taskId: string,
-  ) {
+  async findAssignedToWorker(worker: {
+    organizationId: string;
+    userId: string;
+  }) {
+    return this.findAssignedToAssignee({
+      organizationId: worker.organizationId,
+      assigneeType: 'WORKER',
+      assigneeId: worker.userId,
+    });
+  }
+
+  // Worker and stationed-phone task detail + pinned published form
+  async findOneAssignedToAssignee(actor: TaskAssigneeActor, taskId: string) {
     if (!isUUID(taskId)) {
       throw new NotFoundException({
         code: 'TASK_NOT_FOUND',
@@ -445,9 +463,9 @@ export class TasksService {
     const task = await this.prisma.task.findFirst({
       where: {
         id: taskId,
-        organizationId: worker.organizationId,
-        assigneeType: 'WORKER',
-        assigneeId: worker.userId,
+        organizationId: actor.organizationId,
+        assigneeType: actor.assigneeType,
+        assigneeId: actor.assigneeId,
         archivedAt: null,
       },
       include: {
@@ -499,5 +517,19 @@ export class TasksService {
         fields,
       },
     };
+  }
+
+  async findOneAssignedToWorker(
+    worker: { organizationId: string; userId: string },
+    taskId: string,
+  ) {
+    return this.findOneAssignedToAssignee(
+      {
+        organizationId: worker.organizationId,
+        assigneeType: 'WORKER',
+        assigneeId: worker.userId,
+      },
+      taskId,
+    );
   }
 }

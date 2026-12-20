@@ -1,15 +1,14 @@
 import {
   Body,
   Controller,
-  ForbiddenException,
   HttpCode,
   Post,
   Req,
-  UnauthorizedException,
 } from '@nestjs/common';
 import { IsOptional, IsString, IsUUID } from 'class-validator';
 import type { Request } from 'express';
 
+import { assertFieldAssignee } from '../auth/field-assignee.js';
 import { TasksService } from '../tasks/tasks.service.js';
 import { MediaService } from './media.service.js';
 
@@ -39,27 +38,19 @@ export class MediaController {
     @Req() request: WorkerRequest,
     @Body() dto: PresignUploadDto,
   ) {
-    const user = request.user;
-    if (!user?.userId || !user.organizationId) {
-      throw new UnauthorizedException({
-        code: 'AUTH_REQUIRED',
-        message: 'Sign in to upload photos.',
-      });
-    }
-    if (user.role !== 'WORKER') {
-      throw new ForbiddenException({
-        code: 'WORKER_ROLE_REQUIRED',
-        message: 'A worker account is required.',
-      });
-    }
+    const actor = assertFieldAssignee(request, 'Sign in to upload photos.');
 
-    await this.tasksService.findOneAssignedToWorker(
-      { organizationId: user.organizationId, userId: user.userId },
+    await this.tasksService.findOneAssignedToAssignee(
+      {
+        organizationId: actor.organizationId,
+        assigneeType: actor.assigneeType,
+        assigneeId: actor.userId,
+      },
       dto.taskId,
     );
 
     return this.mediaService.createUploadUrl({
-      organizationId: user.organizationId,
+      organizationId: actor.organizationId,
       taskId: dto.taskId,
       contentType: dto.contentType,
     });
