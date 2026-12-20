@@ -8,7 +8,10 @@ import type { Request, Response } from 'express';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { DevWorkerAuthMiddleware } from './dev-worker-auth.middleware.js';
-import { DevWorkerAuthService } from './dev-worker-auth.service.js';
+import {
+  DevWorkerAuthService,
+  type AuthenticatedUser,
+} from './dev-worker-auth.service.js';
 
 describe('DevWorkerAuthService', () => {
   let service: DevWorkerAuthService;
@@ -157,5 +160,37 @@ describe('DevWorkerAuthService', () => {
     envValues.ENABLE_WORKER_DEV_AUTH = 'false';
     expect(() => service.pairStationed('AB12CD')).toThrow(NotFoundException);
     expect(service.verifyAccessToken(paired.accessToken)).toBeNull();
+  });
+
+  it('enrolls a station via 12-hex code and authenticates X-Station-Key middleware', () => {
+    const { key } = service.enrollStation('112233445566');
+    expect(() => service.enrollStation('FFFFFFFFFFFF')).toThrow(
+      UnauthorizedException,
+    );
+
+    const middleware = new DevWorkerAuthMiddleware(service);
+    const next = vi.fn();
+    const req = {
+      headers: { 'x-station-key': key },
+    } as unknown as Request & { user?: AuthenticatedUser };
+
+    middleware.use(req, {} as Response, next);
+    expect(next).toHaveBeenCalledTimes(1);
+    expect(req.user).toEqual({
+      userId: 'receiving-01',
+      organizationId: 'local-demo-org',
+      role: 'STATIONED_PHONE',
+    });
+
+    const { accessToken: workerToken } = service.login(
+      'kavindu@sitetrace.demo',
+      'DemoWorker123!',
+    );
+    const spoofedReq = {
+      headers: { 'x-station-key': workerToken },
+    } as unknown as Request;
+    expect(() => middleware.use(spoofedReq, {} as Response, vi.fn())).toThrow(
+      UnauthorizedException,
+    );
   });
 });

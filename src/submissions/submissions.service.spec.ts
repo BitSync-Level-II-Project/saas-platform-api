@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ForbiddenException,
   NotFoundException,
   ServiceUnavailableException,
@@ -10,6 +11,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PrismaService } from '../prisma/prisma.service.js';
 import type { TasksService } from '../tasks/tasks.service.js';
 import type { TemplatesService } from '../templates/templates.service.js';
+import { StationSessionController } from './station-session.controller.js';
 import { SubmissionsController } from './submissions.controller.js';
 import { SubmissionsService } from './submissions.service.js';
 
@@ -323,6 +325,129 @@ describe('SubmissionsService collected-data read endpoints', () => {
         dto,
       );
       expect(statusMock).toHaveBeenCalledWith(201);
+    });
+  });
+
+  describe('StationSessionController and fallback photo evidence mapping', () => {
+    it('enforces STATIONED_PHONE role and non-empty photo on station captures', async () => {
+      const recordMock = vi.fn().mockResolvedValue({
+        created: true,
+        receipt: {
+          captureId: ATTEMPT_ID,
+          receivedAt: '2026-12-20T12:00:00.000Z',
+        },
+      });
+      const findSessionMock = vi.fn().mockResolvedValue({
+        station: 'Receiving 01',
+        task: null,
+      });
+      const controller = new StationSessionController(
+        { findStationSessionState: findSessionMock } as unknown as TasksService,
+        { recordStationCapture: recordMock } as unknown as SubmissionsService,
+        { get: vi.fn((k: string) => envValues[k]) } as unknown as ConfigService,
+      );
+
+      const workerReq = {
+        user: {
+          userId: 'demo-worker-kavindu',
+          organizationId: 'local-demo-org',
+          role: 'WORKER',
+        },
+      } as unknown as Request;
+      expect(() => controller.me(workerReq)).toThrow(ForbiddenException);
+
+      const stationedReq = {
+        user: {
+          userId: 'receiving-01',
+          organizationId: 'local-demo-org',
+          role: 'STATIONED_PHONE',
+        },
+      } as unknown as Request;
+      await controller.me(stationedReq);
+      expect(findSessionMock).toHaveBeenCalledWith(
+        { organizationId: 'local-demo-org', assigneeId: 'receiving-01' },
+        'Receiving 01',
+      );
+
+      const dto = {
+        captureId: ATTEMPT_ID,
+        taskId: TASK_ID,
+        versionId: VER_ID,
+        label: 'SHP-1842',
+        capturedAt: '1797872000000',
+      };
+      const res = {
+        status: vi.fn().mockReturnValue({ json: vi.fn() }),
+      } as unknown as Response;
+
+      await expect(
+        controller.uploadCapture(stationedReq, dto, undefined, res),
+      ).rejects.toThrow(BadRequestException);
+
+      await controller.uploadCapture(
+        stationedReq,
+        dto,
+        { buffer: Buffer.from([1, 2, 3]), mimetype: 'image/jpeg' },
+        res,
+      );
+      expect(recordMock).toHaveBeenCalledWith(
+        { organizationId: 'local-demo-org', userId: 'receiving-01' },
+        dto,
+        { buffer: Buffer.from([1, 2, 3]), mimetype: 'image/jpeg' },
+      );
+    });
+
+    it('resolves station_photo S3 evidence when template has no dedicated photo field', async () => {
+      const mediaMock = {
+        getReadUrl: vi.fn().mockResolvedValue('https://s3.example/station.jpg'),
+      };
+      const serviceWithMedia = new SubmissionsService(
+        prismaMock as unknown as PrismaService,
+        {} as TasksService,
+        {} as TemplatesService,
+        { get: vi.fn((k: string) => envValues[k]) } as unknown as ConfigService,
+        mediaMock as never,
+      );
+      prismaMock.submission.findMany.mockResolvedValue([
+        {
+          id: SUB_ID,
+          taskId: TASK_ID,
+          templateVersionId: VER_ID,
+          createdAt: new Date('2026-12-20T10:00:00.000Z'),
+          templateVersion: {
+            templateId: 'tpl-1',
+            version: 1,
+            name: 'Receiving scan',
+            fields: [],
+          },
+          attempts: [
+            {
+              id: ATTEMPT_ID,
+              attemptNumber: 1,
+              submittedById: 'receiving-01',
+              answers: [
+                { fieldId: 'station_label', value: 'SHP-1842' },
+                { fieldId: 'station_photo', value: 'orgs/local-demo-org/tasks/t/p.jpg' },
+              ],
+              submittedAt: new Date('2026-12-20T10:01:00.000Z'),
+              review: null,
+            },
+          ],
+        },
+      ]);
+      prismaMock.task.findMany.mockResolvedValue([]);
+
+      const result = await serviceWithMedia.findAll(context);
+      expect(result.items[0].answers).toEqual([
+        { fieldId: 'station_label', label: 'Scanned label', value: 'SHP-1842' },
+      ]);
+      expect(result.items[0].evidence).toEqual([
+        {
+          id: 'station_photo',
+          label: 'Captured photo',
+          url: 'https://s3.example/station.jpg',
+        },
+      ]);
     });
   });
 });

@@ -217,4 +217,46 @@ describe('WorkerTasksController & TasksService worker reads', () => {
     );
     expect(detail.evidencePolicy).toBe('required');
   });
+
+  it('formats station-session/me payload with custom expected label or task code fallback', async () => {
+    const tasksService = new TasksService(
+      prismaMock as unknown as PrismaService,
+      { get: vi.fn() } as unknown as ConfigService,
+    );
+
+    prismaMock.task.findFirst.mockResolvedValueOnce(null);
+    expect(
+      await tasksService.findStationSessionState(
+        { organizationId: 'local-demo-org', assigneeId: 'receiving-01' },
+        'Receiving 01',
+      ),
+    ).toEqual({ station: 'Receiving 01', task: null });
+
+    prismaMock.task.findFirst.mockResolvedValueOnce({
+      id: TASK_UUID,
+      number: 42,
+      title: 'Inbound pallet check',
+      instructions: 'SHP-1842',
+      site: 'Main Depot',
+      location: 'Dock A',
+      dueDate: new Date('2030-01-01T00:00:00.000Z'),
+      templateVersionId: VER_UUID,
+    });
+
+    const active = await tasksService.findStationSessionState(
+      { organizationId: 'local-demo-org', assigneeId: 'receiving-01' },
+      'Receiving 01',
+    );
+    expect(active).toMatchObject({
+      station: 'Receiving 01',
+      task: {
+        id: TASK_UUID,
+        versionId: VER_UUID,
+        title: 'Inbound pallet check',
+        expected: 'SHP-1842',
+        context: { location: 'Dock A' },
+      },
+    });
+    expect(active.task?.expires).toBeGreaterThan(Date.now());
+  });
 });
