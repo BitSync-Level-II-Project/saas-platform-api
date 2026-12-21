@@ -14,7 +14,7 @@ Module 5 provides the real-time event processing and operational governance spin
 - **Alert Lifecycle State Machine**: Tracks alert status (`NEW` -> `ACKNOWLEDGED` -> `ESCALATED` / `RESOLVED`), action logs, escalation levels, and mandatory notes.
 - **In-App Notifications**: Automatically dispatches alerts to targeted roles (`SUPERVISOR`, `MANAGER`), tracks unread badges, and supports user notification preferences.
 - **Immutable Operational Audit Trail**: Append-only log recording actor, role, action, resource, timestamp, and JSON diffs (`before` / `after`).
-- **Reference Data Provider**: Supplies warehouse sites, locations, stationed devices, and templates to immediately feed frontend UI dropdowns.
+- **Reference Data Provider**: Supplies saved sites, locations and templates to immediately feed frontend UI dropdowns.
 
 ---
 
@@ -65,18 +65,19 @@ DATABASE_URL="postgresql://sitetrace:YOUR_PASSWORD@127.0.0.1:5432/sitetrace_dev"
 NODE_ENV=development
 ENABLE_ALERTS_DEV_API=true
 ENABLE_TEMPLATE_DEV_API=true
-ENABLE_WAREHOUSE_DEV_API=true
+ENABLE_SITE_DEV_API=true
 DEV_ORGANIZATION_ID=local-demo-org
-DEV_USER_ID=u-manager
+DEV_USER_ID=local-demo-manager
+DEV_SUPERVISOR_ID=local-demo-supervisor
 ```
 
-The default dashboard user is `u-manager`. High and critical rules notify this user and `u-supervisor` by default. Use the `x-user-id: u-supervisor` request header to inspect the supervisor inbox locally. The alerts routes require development mode and `ENABLE_ALERTS_DEV_API=true`.
+Local alerts require development mode and ENABLE_ALERTS_DEV_API=true. Configure DEV_USER_ID and DEV_SUPERVISOR_ID in your ignored .env. Verified worker tokens cannot access management routes. Keep the development API on a trusted machine and use HOST=127.0.0.1 for local-only work.
 
 ### Shared Supabase development
 
 Get the PostgreSQL session pooler URI (port 5432) from the team's Supabase project. Download the project root certificate from Database Settings. Set DATABASE_URL in the API's ignored .env using the commented example in .env.example. Percent-encode the password and the absolute certificate path separately. In PowerShell, [Uri]::EscapeDataString() can encode each value. The API and Prisma CLI use the same environment setting.
 
-Enable the alerts, warehouse, template and task development flags in .env.example and use the team's organization and user IDs. With DEV_USER_ID=local-demo-manager, manager alert notifications addressed to u-manager can be read using the x-user-id: u-manager request header.
+Enable the alerts, site, template and task development flags in .env.example and use the team's organization and user IDs.
 
 Start the API with npm run start:dev. In the dashboard's .env.local, set VITE_USE_MOCK=false and VITE_API_URL=http://127.0.0.1:3000/api/v1, then start Vite on http://localhost:5173. A successful GET /api/v1/automation-rules verifies a database-backed API read. Saving a rule in the live dashboard writes to the configured database.
 
@@ -154,7 +155,7 @@ With the development server running, check it from a second PowerShell window wi
 * `GET /api/v1/audit-logs`: List immutable audit records with filters (`search`, `action`, `resourceType`, `page`, `pageSize`).
 
 ### Reference Data (`/api/v1/reference`)
-* `GET /api/v1/reference`: Returns current tenant, warehouses/sites, functional locations, stationed devices, and templates.
+* `GET /api/v1/reference`: Returns current tenant, saved sites, locations and templates.
 
 ---
 

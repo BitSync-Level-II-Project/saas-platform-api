@@ -1,4 +1,4 @@
-﻿import { Controller, Get, Req } from '@nestjs/common';
+import { Controller, Get, Req } from '@nestjs/common';
 import type { Request } from 'express';
 import { ReferenceService } from './reference.service.js';
 import { TenantContextService } from './tenant-context.service.js';
@@ -11,8 +11,8 @@ export class ReferenceController {
   ) {}
 
   @Get()
-  getReference(@Req() req: Request) {
-    const context = this.tenantContextService.getContext(req);
+  async getReference(@Req() req: Request) {
+    const context = await this.tenantContextService.getContext(req);
     return this.referenceService.getReference(context);
   }
 }

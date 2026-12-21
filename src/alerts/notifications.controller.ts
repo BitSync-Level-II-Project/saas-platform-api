@@ -1,4 +1,5 @@
-﻿import {
+import {
+  ParseUUIDPipe,
   Body,
   Controller,
   Get,
@@ -24,41 +25,41 @@ export class NotificationsController {
   ) {}
 
   @Get()
-  findAll(@Req() req: Request, @Query() query: ListNotificationsDto) {
-    const context = this.tenantContextService.getContext(req);
+  async findAll(@Req() req: Request, @Query() query: ListNotificationsDto) {
+    const context = await this.tenantContextService.getContext(req);
     return this.notificationsService.findAll(context, query);
   }
 
   @Get('unread-count')
-  getUnreadCount(@Req() req: Request) {
-    const context = this.tenantContextService.getContext(req);
+  async getUnreadCount(@Req() req: Request) {
+    const context = await this.tenantContextService.getContext(req);
     return this.notificationsService.getUnreadCount(context);
   }
 
   @Patch(':id/read')
-  markRead(@Req() req: Request, @Param('id') id: string) {
-    const context = this.tenantContextService.getContext(req);
+  async markRead(@Req() req: Request, @Param('id', ParseUUIDPipe) id: string) {
+    const context = await this.tenantContextService.getContext(req);
     return this.notificationsService.markRead(context, id);
   }
 
   @Patch('read-all')
-  markAllRead(@Req() req: Request) {
-    const context = this.tenantContextService.getContext(req);
+  async markAllRead(@Req() req: Request) {
+    const context = await this.tenantContextService.getContext(req);
     return this.notificationsService.markAllRead(context);
   }
 
   @Get('preferences')
-  getPreferences(@Req() req: Request) {
-    const context = this.tenantContextService.getContext(req);
+  async getPreferences(@Req() req: Request) {
+    const context = await this.tenantContextService.getContext(req);
     return this.notificationsService.getPreferences(context);
   }
 
   @Put('preferences')
-  updatePreferences(
+  async updatePreferences(
     @Req() req: Request,
     @Body() dto: UpdatePreferencesDto,
   ) {
-    const context = this.tenantContextService.getContext(req);
+    const context = await this.tenantContextService.getContext(req);
     return this.notificationsService.updatePreferences(context, dto);
   }
 }

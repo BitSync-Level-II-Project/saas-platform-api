@@ -1,4 +1,4 @@
-﻿import {
+import {
   BadRequestException,
   ConflictException,
   Injectable,
@@ -43,16 +43,37 @@ export class AlertsService {
 
     const where: Prisma.AlertWhereInput = {
       organizationId: context.organizationId,
-      ...(query.status ? { status: query.status } : {}),
+      status:
+        query.state === 'resolved'
+          ? 'RESOLVED'
+          : (query.status ??
+            (query.state === 'open' ? { not: 'RESOLVED' } : undefined)),
       ...(query.severity ? { severity: query.severity } : {}),
       ...(query.siteId ? { siteId: query.siteId } : {}),
       ...(query.search
         ? {
             OR: [
-              { title: { contains: query.search, mode: 'insensitive' as const } },
-              { message: { contains: query.search, mode: 'insensitive' as const } },
-              { locationId: { contains: query.search, mode: 'insensitive' as const } },
-              { deviceId: { contains: query.search, mode: 'insensitive' as const } },
+              {
+                title: { contains: query.search, mode: 'insensitive' as const },
+              },
+              {
+                message: {
+                  contains: query.search,
+                  mode: 'insensitive' as const,
+                },
+              },
+              {
+                locationId: {
+                  contains: query.search,
+                  mode: 'insensitive' as const,
+                },
+              },
+              {
+                deviceId: {
+                  contains: query.search,
+                  mode: 'insensitive' as const,
+                },
+              },
             ],
           }
         : {}),
@@ -123,11 +144,15 @@ export class AlertsService {
     }
 
     if (action === 'resolve' && (!note || !note.trim())) {
-      throw new BadRequestException('A note is required when resolving an alert.');
+      throw new BadRequestException(
+        'A note is required when resolving an alert.',
+      );
     }
 
     if (action === 'escalate' && (!note || !note.trim())) {
-      throw new BadRequestException('A reason is required when escalating an alert.');
+      throw new BadRequestException(
+        'A reason is required when escalating an alert.',
+      );
     }
 
     const actionCode =
@@ -138,18 +163,27 @@ export class AlertsService {
           : 'ALERT_RESOLVED';
 
     const updated = await this.prisma.$transaction(async (tx) => {
-      const updatedAlert = await tx.alert.update({
-        where: { id: alert.id, status: alert.status },
-        data: {
-          status: move.to,
-          ...(action === 'escalate' ? { escalationLevel: { increment: 1 } } : {}),
-        },
-      }).catch((error: unknown) => {
-        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
-          throw new ConflictException('The alert changed. Refresh it and try again.');
-        }
-        throw error;
-      });
+      const updatedAlert = await tx.alert
+        .update({
+          where: { id: alert.id, status: alert.status },
+          data: {
+            status: move.to,
+            ...(action === 'escalate'
+              ? { escalationLevel: { increment: 1 } }
+              : {}),
+          },
+        })
+        .catch((error: unknown) => {
+          if (
+            error instanceof Prisma.PrismaClientKnownRequestError &&
+            error.code === 'P2025'
+          ) {
+            throw new ConflictException(
+              'The alert changed. Refresh it and try again.',
+            );
+          }
+          throw error;
+        });
 
       await tx.alertAction.create({
         data: {
@@ -163,43 +197,55 @@ export class AlertsService {
         },
       });
 
-      await this.auditLogsService.log({
-        organizationId: context.organizationId,
-        actorId: context.userId,
-        actorName: context.userName,
-        actorRole: context.userRole,
-        action: actionCode,
-        resourceType: 'Alert',
-        resourceId: alert.id,
-        before: alert,
-        after: updatedAlert,
-      }, tx);
+      await this.auditLogsService.log(
+        {
+          organizationId: context.organizationId,
+          actorId: context.userId,
+          actorName: context.userName,
+          actorRole: context.userRole,
+          action: actionCode,
+          resourceType: 'Alert',
+          resourceId: alert.id,
+          before: alert,
+          after: updatedAlert,
+        },
+        tx,
+      );
 
       return updatedAlert;
     });
 
-
     // Send notifications on escalation or resolution
     if (action === 'escalate') {
-      await this.notificationsService.notify({
-        organizationId: context.organizationId,
-        recipientId: 'u-manager',
-        type: 'ALERT_ESCALATED',
-        title: `${updated.title} escalated`,
-        body: `Escalated by ${context.userName}: ${note?.trim()}`,
-        severity: updated.severity as any,
-        alertId: updated.id,
-      });
+      for (const recipientId of await this.notificationsService.recipients(
+        context.organizationId,
+        ['MANAGER'],
+      )) {
+        await this.notificationsService.notify({
+          organizationId: context.organizationId,
+          recipientId,
+          type: 'ALERT_ESCALATED',
+          title: `${updated.title} escalated`,
+          body: `Escalated by ${context.userName}: ${note?.trim()}`,
+          severity: updated.severity as any,
+          alertId: updated.id,
+        });
+      }
     } else if (action === 'resolve') {
-      await this.notificationsService.notify({
-        organizationId: context.organizationId,
-        recipientId: 'u-supervisor',
-        type: 'ALERT_RESOLVED',
-        title: `${updated.title} resolved`,
-        body: `Resolved by ${context.userName}: ${note?.trim()}`,
-        severity: updated.severity as any,
-        alertId: updated.id,
-      });
+      for (const recipientId of await this.notificationsService.recipients(
+        context.organizationId,
+        ['SUPERVISOR'],
+      )) {
+        await this.notificationsService.notify({
+          organizationId: context.organizationId,
+          recipientId,
+          type: 'ALERT_RESOLVED',
+          title: `${updated.title} resolved`,
+          body: `Resolved by ${context.userName}: ${note?.trim()}`,
+          severity: updated.severity as any,
+          alertId: updated.id,
+        });
+      }
     }
 
     return updated;

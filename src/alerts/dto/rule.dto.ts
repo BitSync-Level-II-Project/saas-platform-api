@@ -1,4 +1,6 @@
-﻿import {
+import {
+  IsUUID,
+  ValidateIf,
   IsBoolean,
   IsIn,
   IsInt,
@@ -20,15 +22,15 @@ export class CreateRuleDto {
   @IsOptional()
   description?: string;
 
-  @IsString()
+  @IsUUID()
   @IsOptional()
   siteId?: string;
 
-  @IsString()
+  @IsUUID()
   @IsOptional()
   locationId?: string;
 
-  @IsString()
+  @IsUUID()
   @IsOptional()
   templateId?: string;
 
@@ -51,46 +53,46 @@ export class CreateRuleDto {
   severity!: Severity;
 
   @IsIn(['SUPERVISOR', 'SUPERVISOR_MANAGER'])
-  @IsOptional()
+  @ValidateIf((_, value) => value !== undefined)
   notify?: Notify;
 
   @IsBoolean()
-  @IsOptional()
+  @ValidateIf((_, value) => value !== undefined)
   enabled?: boolean;
 
   @IsInt()
   @Min(0)
-  @IsOptional()
+  @ValidateIf((_, value) => value !== undefined)
   cooldownMinutes?: number;
 }
 
 export class UpdateRuleDto {
   @IsString()
-  @IsOptional()
+  @ValidateIf((_, value) => value !== undefined)
   name?: string;
 
   @IsString()
   @IsOptional()
   description?: string;
 
-  @IsString()
+  @IsUUID()
   @IsOptional()
   siteId?: string;
 
-  @IsString()
+  @IsUUID()
   @IsOptional()
   locationId?: string;
 
-  @IsString()
+  @IsUUID()
   @IsOptional()
   templateId?: string;
 
   @IsString()
-  @IsOptional()
+  @ValidateIf((_, value) => value !== undefined)
   fieldKey?: string;
 
   @IsIn(['GT', 'GTE', 'LT', 'LTE', 'EQ', 'NEQ', 'BETWEEN'])
-  @IsOptional()
+  @ValidateIf((_, value) => value !== undefined)
   operator?: Operator;
 
   @IsNumber()
@@ -102,20 +104,20 @@ export class UpdateRuleDto {
   thresholdMax?: number;
 
   @IsIn(['INFO', 'LOW', 'MEDIUM', 'HIGH', 'CRITICAL'])
-  @IsOptional()
+  @ValidateIf((_, value) => value !== undefined)
   severity?: Severity;
 
   @IsIn(['SUPERVISOR', 'SUPERVISOR_MANAGER'])
-  @IsOptional()
+  @ValidateIf((_, value) => value !== undefined)
   notify?: Notify;
 
   @IsBoolean()
-  @IsOptional()
+  @ValidateIf((_, value) => value !== undefined)
   enabled?: boolean;
 
   @IsInt()
   @Min(0)
-  @IsOptional()
+  @ValidateIf((_, value) => value !== undefined)
   cooldownMinutes?: number;
 }
 
@@ -131,6 +133,9 @@ export class DeleteRuleDto {
 }
 
 export class ListRulesDto {
+  @IsOptional()
+  @IsIn(['INFO', 'LOW', 'MEDIUM', 'HIGH', 'CRITICAL'])
+  severity?: Severity;
   @Type(() => Number)
   @IsInt()
   @Min(1)
@@ -153,11 +158,11 @@ export class ListRulesDto {
   @IsOptional()
   search?: string;
 
-  @IsString()
+  @IsUUID()
   @IsOptional()
   siteId?: string;
 
-  @IsString()
+  @IsUUID()
   @IsOptional()
   templateId?: string;
 

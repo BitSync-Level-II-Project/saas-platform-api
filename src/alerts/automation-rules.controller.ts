@@ -1,4 +1,5 @@
-﻿import {
+import {
+  ParseUUIDPipe,
   Body,
   Controller,
   Delete,
@@ -28,50 +29,50 @@ export class AutomationRulesController {
   ) {}
 
   @Post()
-  create(@Req() req: Request, @Body() dto: CreateRuleDto) {
-    const context = this.tenantContextService.getContext(req);
+  async create(@Req() req: Request, @Body() dto: CreateRuleDto) {
+    const context = await this.tenantContextService.getContext(req, true);
     return this.rulesService.create(context, dto);
   }
 
   @Get()
-  findAll(@Req() req: Request, @Query() query: ListRulesDto) {
-    const context = this.tenantContextService.getContext(req);
+  async findAll(@Req() req: Request, @Query() query: ListRulesDto) {
+    const context = await this.tenantContextService.getContext(req);
     return this.rulesService.findAll(context, query);
   }
 
   @Get(':id')
-  findOne(@Req() req: Request, @Param('id') id: string) {
-    const context = this.tenantContextService.getContext(req);
+  async findOne(@Req() req: Request, @Param('id', ParseUUIDPipe) id: string) {
+    const context = await this.tenantContextService.getContext(req);
     return this.rulesService.findOne(context, id);
   }
 
   @Patch(':id')
-  update(
+  async update(
     @Req() req: Request,
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateRuleDto,
   ) {
-    const context = this.tenantContextService.getContext(req);
+    const context = await this.tenantContextService.getContext(req, true);
     return this.rulesService.update(context, id, dto);
   }
 
   @Patch(':id/enabled')
-  setEnabled(
+  async setEnabled(
     @Req() req: Request,
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: SetRuleEnabledDto,
   ) {
-    const context = this.tenantContextService.getContext(req);
+    const context = await this.tenantContextService.getContext(req, true);
     return this.rulesService.setEnabled(context, id, dto.enabled);
   }
 
   @Delete(':id')
-  remove(
+  async remove(
     @Req() req: Request,
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: DeleteRuleDto,
   ) {
-    const context = this.tenantContextService.getContext(req);
+    const context = await this.tenantContextService.getContext(req, true);
     return this.rulesService.remove(context, id, dto?.reason);
   }
 }

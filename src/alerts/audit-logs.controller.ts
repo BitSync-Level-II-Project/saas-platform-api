@@ -1,4 +1,4 @@
-﻿import { Controller, Get, Query, Req } from '@nestjs/common';
+import { Controller, Get, Query, Req } from '@nestjs/common';
 import type { Request } from 'express';
 import { AuditLogsService } from './audit-logs.service.js';
 import { TenantContextService } from './tenant-context.service.js';
@@ -12,8 +12,8 @@ export class AuditLogsController {
   ) {}
 
   @Get()
-  findAll(@Req() req: Request, @Query() query: ListAuditLogsDto) {
-    const context = this.tenantContextService.getContext(req);
+  async findAll(@Req() req: Request, @Query() query: ListAuditLogsDto) {
+    const context = await this.tenantContextService.getContext(req, true);
     return this.auditLogsService.findAll(context, query);
   }
 }

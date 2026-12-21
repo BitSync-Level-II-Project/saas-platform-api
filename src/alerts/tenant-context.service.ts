@@ -1,51 +1,57 @@
-﻿import { Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import {
+  Injectable,
+  ForbiddenException,
+  NotFoundException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Request } from 'express';
-import type { Role, TenantContext } from './types.js';
+import type { AuthenticatedUser } from '../auth/dev-worker-auth.service.js';
+import type { TenantContext } from './types.js';
 
 @Injectable()
 export class TenantContextService {
   constructor(private readonly config: ConfigService) {}
 
-  getContext(req?: Request): TenantContext {
-    const devEnabled = this.config.get<string>('NODE_ENV') === 'development' &&
-      this.config.get<string>('ENABLE_ALERTS_DEV_API') === 'true';
-    if (!devEnabled) {
-      throw new NotFoundException('The local alerts API is disabled.');
-    }
-
-    const headerOrgId = req?.headers['x-organization-id'];
-    const headerUserId = req?.headers['x-user-id'];
-    const headerUserName = req?.headers['x-user-name'];
-    const headerUserRole = req?.headers['x-user-role'];
-
+  getContext(
+    req: Request & { user?: AuthenticatedUser },
+    managerOnly = false,
+  ): TenantContext {
+    const actor = req.user;
+    if (
+      actor &&
+      !['MANAGER', 'SUPERVISOR', 'COMPANY_ADMIN'].includes(actor.role)
+    )
+      throw new ForbiddenException();
+    if (
+      this.config.get('NODE_ENV') !== 'development' ||
+      this.config.get('ENABLE_ALERTS_DEV_API') !== 'true'
+    )
+      throw new NotFoundException('The development alerts API is disabled.');
+    // Foundation provides worker tokens only. Use server configuration for
+    // local manager testing and never trust identity headers from a client.
     const organizationId =
-      (typeof headerOrgId === 'string' && headerOrgId.trim()) ||
+      actor?.organizationId ??
       this.config.get<string>('DEV_ORGANIZATION_ID')?.trim();
-
     const userId =
-      (typeof headerUserId === 'string' && headerUserId.trim()) ||
-      this.config.get<string>('DEV_USER_ID')?.trim();
-
-    const userName =
-      (typeof headerUserName === 'string' && headerUserName.trim()) ||
-      this.config.get<string>('DEV_USER_NAME')?.trim() ||
-      'Dinesh Wijesinghe';
-
-    const userRole =
-      (typeof headerUserRole === 'string' && (headerUserRole.toUpperCase() as Role)) ||
-      (this.config.get<string>('DEV_USER_ROLE')?.toUpperCase() as Role) ||
-      'MANAGER';
-
-    if (!organizationId || !userId) {
-      throw new ServiceUnavailableException('Development context is not configured.');
-    }
-
+      actor?.userId ?? this.config.get<string>('DEV_USER_ID')?.trim();
+    const role =
+      actor?.role ?? this.config.get<string>('DEV_USER_ROLE') ?? 'MANAGER';
+    if (!userId || !organizationId)
+      throw new ServiceUnavailableException('Missing local alerts identity');
+    const userRole = role === 'COMPANY_ADMIN' ? 'ADMIN' : role;
+    if (
+      userRole !== 'ADMIN' &&
+      userRole !== 'MANAGER' &&
+      (managerOnly || userRole !== 'SUPERVISOR')
+    )
+      throw new ForbiddenException();
     return {
       organizationId,
       userId,
-      userName,
       userRole,
+      userName:
+        actor?.userId ?? this.config.get<string>('DEV_USER_NAME') ?? userId,
     };
   }
 }

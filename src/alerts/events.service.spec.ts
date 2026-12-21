@@ -1,4 +1,4 @@
-﻿import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { EventsService } from './events.service.js';
 import type { TenantContext } from './types.js';
 
@@ -17,9 +17,11 @@ describe('EventsService Ingestion & Cooldown Engine', () => {
 
   beforeEach(() => {
     mockPrisma = {
+      $transaction: vi.fn(async (cb) => cb(mockPrisma)),
       operationalEvent: {
-        findUnique: vi.fn(),
-        create: vi.fn(),
+        findUniqueOrThrow: vi.fn(),
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+        createMany: vi.fn(),
         update: vi.fn(),
       },
       automationRule: {
@@ -39,6 +41,7 @@ describe('EventsService Ingestion & Cooldown Engine', () => {
     };
 
     mockNotifications = {
+      recipients: vi.fn().mockResolvedValue(['mgr', 'sup']),
       notify: vi.fn(),
     };
 
@@ -50,7 +53,8 @@ describe('EventsService Ingestion & Cooldown Engine', () => {
   });
 
   it('detects and suppresses duplicate client events', async () => {
-    mockPrisma.operationalEvent.findUnique.mockResolvedValue({
+    mockPrisma.operationalEvent.updateMany.mockResolvedValue({ count: 0 });
+    mockPrisma.operationalEvent.findUniqueOrThrow.mockResolvedValue({
       id: 'evt-dup',
       clientEventId: 'client-123',
     });
@@ -63,12 +67,13 @@ describe('EventsService Ingestion & Cooldown Engine', () => {
 
     expect(result.duplicate).toBe(true);
     expect(result.alertsCreated).toEqual([]);
-    expect(mockPrisma.operationalEvent.create).not.toHaveBeenCalled();
+    expect(mockPrisma.alert.create).not.toHaveBeenCalled();
   });
 
   it('ingests a new event and triggers an alert for matching rule', async () => {
-    mockPrisma.operationalEvent.findUnique.mockResolvedValue(null);
-    mockPrisma.operationalEvent.create.mockResolvedValue({
+    mockPrisma.operationalEvent.updateMany.mockResolvedValue({ count: 1 });
+    mockPrisma.operationalEvent.findUniqueOrThrow.mockResolvedValue({
+      payload: { temperature: 88 },
       id: 'evt-1',
       clientEventId: 'client-456',
     });
@@ -113,8 +118,9 @@ describe('EventsService Ingestion & Cooldown Engine', () => {
   });
 
   it('suppresses alert creation when cooldown window is active', async () => {
-    mockPrisma.operationalEvent.findUnique.mockResolvedValue(null);
-    mockPrisma.operationalEvent.create.mockResolvedValue({
+    mockPrisma.operationalEvent.updateMany.mockResolvedValue({ count: 1 });
+    mockPrisma.operationalEvent.findUniqueOrThrow.mockResolvedValue({
+      payload: { temperature: 88 },
       id: 'evt-2',
       clientEventId: 'client-789',
     });
@@ -131,7 +137,7 @@ describe('EventsService Ingestion & Cooldown Engine', () => {
       },
     ]);
     // Simulate active cooldown alert
-    mockPrisma.alert.findFirst.mockResolvedValue({
+    mockPrisma.alert.findFirst.mockResolvedValueOnce(null).mockResolvedValue({
       id: 'existing-alert',
       status: 'NEW',
       createdAt: new Date(),

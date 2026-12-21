@@ -1,4 +1,4 @@
-﻿import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { AuditOutcome, Page, TenantContext } from './types.js';
 import type { ListAuditLogsDto } from './dto/audit-log.dto.js';
@@ -35,8 +35,14 @@ export class AuditLogsService {
           resourceType: entry.resourceType,
           resourceId: entry.resourceId,
           outcome: entry.outcome ?? 'SUCCESS',
-          before: entry.before === undefined ? undefined : (entry.before as Prisma.InputJsonValue),
-          after: entry.after === undefined ? undefined : (entry.after as Prisma.InputJsonValue),
+          before:
+            entry.before === undefined
+              ? undefined
+              : (entry.before as Prisma.InputJsonValue),
+          after:
+            entry.after === undefined
+              ? undefined
+              : (entry.after as Prisma.InputJsonValue),
         },
       });
     } catch (error) {
@@ -59,15 +65,37 @@ export class AuditLogsService {
 
     const where: Prisma.AuditLogWhereInput = {
       organizationId: context.organizationId,
+      ...(query.from ? { createdAt: { gte: new Date(query.from) } } : {}),
+      ...(query.resourceId ? { resourceId: query.resourceId } : {}),
       ...(query.action ? { action: query.action } : {}),
       ...(query.resourceType ? { resourceType: query.resourceType } : {}),
       ...(query.search
         ? {
             OR: [
-              { action: { contains: query.search, mode: 'insensitive' as const } },
-              { actorName: { contains: query.search, mode: 'insensitive' as const } },
-              { resourceId: { contains: query.search, mode: 'insensitive' as const } },
-              { resourceType: { contains: query.search, mode: 'insensitive' as const } },
+              {
+                action: {
+                  contains: query.search,
+                  mode: 'insensitive' as const,
+                },
+              },
+              {
+                actorName: {
+                  contains: query.search,
+                  mode: 'insensitive' as const,
+                },
+              },
+              {
+                resourceId: {
+                  contains: query.search,
+                  mode: 'insensitive' as const,
+                },
+              },
+              {
+                resourceType: {
+                  contains: query.search,
+                  mode: 'insensitive' as const,
+                },
+              },
             ],
           }
         : {}),
