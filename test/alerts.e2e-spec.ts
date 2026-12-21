@@ -73,6 +73,8 @@ describe('Local alerts API (PostgreSQL)', () => {
           prisma.operationalEvent.deleteMany({ where }),
           prisma.automationRule.deleteMany({ where }),
           prisma.auditLog.deleteMany({ where }),
+          prisma.location.deleteMany({ where }),
+          prisma.site.deleteMany({ where }),
           prisma.user.deleteMany({ where }),
           prisma.organization.deleteMany({ where: { id: organizationId } }),
         ]);
@@ -81,6 +83,20 @@ describe('Local alerts API (PostgreSQL)', () => {
       await app?.close();
     }
   }, 30000);
+
+  it('returns saved locations for the authenticated organization', async () => {
+    const api = request(app.getHttpServer());
+    const site = await prisma.site.create({
+      data: { organizationId, name: 'Review site', city: 'Colombo' },
+    });
+    const location = await prisma.location.create({
+      data: { organizationId, siteId: site.id, name: 'Bay' },
+    });
+    const ref = await api.get('/api/v1/reference').set(headers()).expect(200);
+    expect(ref.body.locations).toEqual([
+      { id: location.id, siteId: site.id, name: 'Bay' },
+    ]);
+  });
 
   it('enforces role and tenant scope across the complete rule lifecycle', async () => {
     const api = request(app.getHttpServer());
