@@ -1,12 +1,8 @@
-import { Transform } from 'class-transformer';
-import { IsNotEmpty, IsString, MaxLength } from 'class-validator';
+import { IsString, Length, Matches } from 'class-validator';
 
 export class StationedPairDto {
-  @Transform(({ value }: { value: unknown }) =>
-    typeof value === 'string' ? value.trim().toUpperCase() : value,
-  )
   @IsString()
-  @IsNotEmpty()
-  @MaxLength(32)
+  @Length(6, 6)
+  @Matches(/^[0-9]{6}$/, { message: 'Enter exactly six digits.' })
   pin!: string;
 }
