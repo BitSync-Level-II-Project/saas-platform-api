@@ -18,6 +18,7 @@ describe('DevWorkerAuthService', () => {
     envValues = {
       NODE_ENV: 'development',
       ENABLE_WORKER_DEV_AUTH: 'true',
+      DEV_STATIONED_PIN: '012345',
       DEV_ORGANIZATION_ID: 'local-demo-org',
       DEV_WORKER_ID: 'worker-demo-kavindu',
       DEV_WORKER_NAME: 'Kavindu Perera',
@@ -120,8 +121,8 @@ describe('DevWorkerAuthService', () => {
     }
   });
 
-  it('pairs the default hardcoded stationed phone pin HX79KR case-insensitively and verifies its token', () => {
-    const result = service.pairStationed(' hx79kr ');
+  it('pairs a six-digit station code with a leading zero and verifies its token', () => {
+    const result = service.pairStationed('012345');
 
     expect(result.tokenType).toBe('Bearer');
     expect(result.user).toEqual({
@@ -138,14 +139,26 @@ describe('DevWorkerAuthService', () => {
     });
   });
 
+  it.each(['', '12345', '0123456', ' 012345', '012345 ', '12AB34', '111111'])(
+    'rejects invalid or incorrect station code %j',
+    (pin) => {
+      expect(() => service.pairStationed(pin)).toThrow(UnauthorizedException);
+    },
+  );
+
+  it('does not fall back to a public PIN when demo configuration is missing', () => {
+    delete envValues.DEV_STATIONED_PIN;
+    expect(() => service.pairStationed('012345')).toThrow(ServiceUnavailableException);
+  });
+
   it('rejects wrong pairing PIN and supports custom stationed env overrides', () => {
     expect(() => service.pairStationed('WRONG1')).toThrow(UnauthorizedException);
 
     envValues.DEV_STATIONED_ID = 'station-dock-2';
     envValues.DEV_STATIONED_NAME = 'Dock 2';
-    envValues.DEV_STATIONED_PIN = 'AB12CD';
+    envValues.DEV_STATIONED_PIN = '213456';
 
-    const paired = service.pairStationed('ab12cd');
+    const paired = service.pairStationed('213456');
     expect(paired.user.id).toBe('station-dock-2');
     expect(paired.user.name).toBe('Dock 2');
     expect(service.verifyAccessToken(paired.accessToken)).toEqual({
@@ -155,7 +168,7 @@ describe('DevWorkerAuthService', () => {
     });
 
     envValues.ENABLE_WORKER_DEV_AUTH = 'false';
-    expect(() => service.pairStationed('AB12CD')).toThrow(NotFoundException);
+    expect(() => service.pairStationed('213456')).toThrow(NotFoundException);
     expect(service.verifyAccessToken(paired.accessToken)).toBeNull();
   });
 });

@@ -26,7 +26,6 @@ type TokenPayload = {
 const TOKEN_TTL_MS = 24 * 60 * 60 * 1000;
 const DEFAULT_STATIONED_ID = 'receiving-01';
 const DEFAULT_STATIONED_NAME = 'Receiving 01';
-const DEFAULT_STATIONED_PIN = 'HX79KR';
 
 function sha256(value: string): Buffer {
   return createHash('sha256').update(value, 'utf8').digest();
@@ -86,10 +85,10 @@ export class DevWorkerAuthService {
     const name =
       this.config.get<string>('DEV_STATIONED_NAME')?.trim() ||
       DEFAULT_STATIONED_NAME;
-    const pin = (
-      this.config.get<string>('DEV_STATIONED_PIN')?.trim() ||
-      DEFAULT_STATIONED_PIN
-    ).toUpperCase();
+    const pin = this.config.get<string>('DEV_STATIONED_PIN');
+    if (!pin || pin.length !== 6 || /[^0-9]/.test(pin)) {
+      throw new ServiceUnavailableException('Set the six-digit station demo PIN.');
+    }
     const secret = this.resolveSecret(`${organizationId}:${userId}:${pin}`);
 
     return { organizationId, userId, name, pin, secret };
@@ -170,8 +169,7 @@ export class DevWorkerAuthService {
     }
 
     const cfg = this.getStationedConfig();
-    const normalizedPin = pin.trim().toUpperCase();
-    const pinMatches = timingSafeEqual(sha256(normalizedPin), sha256(cfg.pin));
+    const pinMatches = timingSafeEqual(sha256(pin), sha256(cfg.pin));
 
     if (!pinMatches) {
       throw new UnauthorizedException({
