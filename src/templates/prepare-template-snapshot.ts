@@ -2,7 +2,31 @@ import { BadRequestException } from '@nestjs/common';
 import { plainToInstance } from 'class-transformer';
 import { validateSync } from 'class-validator';
 import type { Prisma } from '../generated/prisma/client.js';
-import { TemplateFieldDto } from './dto/template-field.dto.js';
+import { TemplateFieldDto, TemplateFieldType } from './dto/template-field.dto.js';
+
+export function serializeTemplateField(
+  field: TemplateFieldDto,
+): Prisma.InputJsonObject {
+  return {
+    id: field.id,
+    type: field.type,
+    label: field.label,
+    required: field.required,
+
+    ...(field.type === 'dropdown' ? { options: field.options ?? [] } : {}),
+
+    ...(field.type === 'number'
+      ? {
+          min: field.min ?? null,
+          max: field.max ?? null,
+        }
+      : {}),
+
+    ...(field.type === TemplateFieldType.Photo && field.intervalSeconds != null
+      ? { intervalSeconds: field.intervalSeconds }
+      : {}),
+  };
+}
 
 type SnapshotSource = {
   name: string;
@@ -61,6 +85,10 @@ export function prepareTemplateSnapshot(
 
   const fields: Prisma.InputJsonObject[] = [];
   const fieldIds = new Set<string>();
+  let timedPhotoCount = 0;
+  let dateTimeCount = 0;
+  let hasIncompatibleTimedMix = false;
+  let hasOptionalTimedField = false;
 
   source.fields.forEach((rawField, index) => {
     const prefix = `Field ${index + 1}`;
@@ -126,24 +154,43 @@ export function prepareTemplateSnapshot(
       );
     }
 
-    fields.push({
-      id: field.id,
-      type: field.type,
-      label: field.label,
-      required: field.required,
+    if (
+      field.intervalSeconds != null &&
+      field.type !== TemplateFieldType.Photo
+    ) {
+      errors.push(`${prefix}: Interval seconds only applies to Photo fields.`);
+    }
 
-      ...(field.type === 'dropdown'
-        ? { options: field.options ?? [] }
-        : {}),
+    const isTimedPhoto =
+      field.type === TemplateFieldType.Photo && field.intervalSeconds != null;
+    if (isTimedPhoto) {
+      timedPhotoCount += 1;
+      if (!field.required) hasOptionalTimedField = true;
+    } else if (field.type === TemplateFieldType.DateTime) {
+      dateTimeCount += 1;
+      if (!field.required) hasOptionalTimedField = true;
+    } else {
+      hasIncompatibleTimedMix = true;
+    }
 
-      ...(field.type === 'number'
-        ? {
-            min: field.min ?? null,
-            max: field.max ?? null,
-          }
-        : {}),
-    });
+    fields.push(serializeTemplateField(field));
   });
+
+  if (timedPhotoCount > 0) {
+    if (hasIncompatibleTimedMix) {
+      errors.push(
+        'Timed station templates can only include Timed Station Photo and Date / Time fields.',
+      );
+    }
+    if (hasOptionalTimedField) {
+      errors.push('All fields in a timed station template must be required.');
+    }
+    if (timedPhotoCount !== dateTimeCount) {
+      errors.push(
+        'Each timed station photo must be paired with a Date / Time field.',
+      );
+    }
+  }
 
   if (errors.length > 0) {
     throw new BadRequestException(errors);

@@ -12,7 +12,10 @@ import type { CreateTemplateDto } from './dto/create-template.dto.js';
 import type { ListTemplatesDto } from './dto/list-templates.dto.js';
 import type { UpdateTemplateDto } from './dto/update-template.dto.js';
 import type { PublishTemplateDto } from './dto/publish-template.dto.js';
-import { prepareTemplateSnapshot } from './prepare-template-snapshot.js';
+import {
+  prepareTemplateSnapshot,
+  serializeTemplateField,
+} from './prepare-template-snapshot.js';
 
 const templateReadInclude = {
   versions: {
@@ -243,21 +246,9 @@ export class TemplatesService {
       throw new BadRequestException('Each field must have a unique ID.');
     }
 
-    const fields: Prisma.InputJsonArray = dto.fields.map((field) => ({
-      id: field.id,
-      type: field.type,
-      label: field.label,
-      required: field.required,
-
-      ...(field.type === 'dropdown' ? { options: field.options ?? [] } : {}),
-
-      ...(field.type === 'number'
-        ? {
-            min: field.min ?? null,
-            max: field.max ?? null,
-          }
-        : {}),
-    }));
+    const fields: Prisma.InputJsonArray = dto.fields.map((field) =>
+      serializeTemplateField(field),
+    );
 
     return this.prisma.$transaction(
       async (tx) => {
