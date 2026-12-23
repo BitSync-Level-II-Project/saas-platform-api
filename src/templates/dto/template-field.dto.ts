@@ -3,11 +3,14 @@ import {
   IsArray,
   IsBoolean,
   IsEnum,
+  IsInt,
   IsNumber,
   IsOptional,
   IsString,
   Matches,
+  Max,
   MaxLength,
+  Min,
   ValidateIf,
 } from 'class-validator';
 
@@ -63,4 +66,10 @@ export class TemplateFieldDto {
     allowInfinity: false,
   })
   max?: number | null;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(3600)
+  intervalSeconds?: number | null;
 }
