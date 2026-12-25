@@ -18,6 +18,7 @@ describe('DevWorkerAuthService', () => {
     envValues = {
       NODE_ENV: 'development',
       ENABLE_WORKER_DEV_AUTH: 'true',
+      DEV_STATIONED_PIN: '012345',
       DEV_ORGANIZATION_ID: 'local-demo-org',
       DEV_WORKER_ID: 'worker-demo-kavindu',
       DEV_WORKER_NAME: 'Kavindu Perera',
@@ -118,5 +119,56 @@ describe('DevWorkerAuthService', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('pairs a six-digit station code with a leading zero and verifies its token', () => {
+    const result = service.pairStationed('012345');
+
+    expect(result.tokenType).toBe('Bearer');
+    expect(result.user).toEqual({
+      id: 'receiving-01',
+      name: 'Receiving 01',
+      role: 'STATIONED_PHONE',
+      organizationId: 'local-demo-org',
+    });
+
+    expect(service.verifyAccessToken(result.accessToken)).toEqual({
+      userId: 'receiving-01',
+      organizationId: 'local-demo-org',
+      role: 'STATIONED_PHONE',
+    });
+  });
+
+  it.each(['', '12345', '0123456', ' 012345', '012345 ', '12AB34', '111111'])(
+    'rejects invalid or incorrect station code %j',
+    (pin) => {
+      expect(() => service.pairStationed(pin)).toThrow(UnauthorizedException);
+    },
+  );
+
+  it('does not fall back to a public PIN when demo configuration is missing', () => {
+    delete envValues.DEV_STATIONED_PIN;
+    expect(() => service.pairStationed('012345')).toThrow(ServiceUnavailableException);
+  });
+
+  it('rejects wrong pairing PIN and supports custom stationed env overrides', () => {
+    expect(() => service.pairStationed('WRONG1')).toThrow(UnauthorizedException);
+
+    envValues.DEV_STATIONED_ID = 'station-dock-2';
+    envValues.DEV_STATIONED_NAME = 'Dock 2';
+    envValues.DEV_STATIONED_PIN = '213456';
+
+    const paired = service.pairStationed('213456');
+    expect(paired.user.id).toBe('station-dock-2');
+    expect(paired.user.name).toBe('Dock 2');
+    expect(service.verifyAccessToken(paired.accessToken)).toEqual({
+      userId: 'station-dock-2',
+      organizationId: 'local-demo-org',
+      role: 'STATIONED_PHONE',
+    });
+
+    envValues.ENABLE_WORKER_DEV_AUTH = 'false';
+    expect(() => service.pairStationed('213456')).toThrow(NotFoundException);
+    expect(service.verifyAccessToken(paired.accessToken)).toBeNull();
   });
 });

@@ -8,10 +8,10 @@ import {
   Post,
   Req,
   Res,
-  UnauthorizedException,
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
 
+import { assertFieldAssignee } from '../auth/field-assignee.js';
 import { CreateSubmissionDto } from './dto/create-submission.dto.js';
 import { SubmissionsService } from './submissions.service.js';
 
@@ -59,21 +59,9 @@ export class SubmissionsController {
     @Body() dto: CreateSubmissionDto,
     @Res() response: Response,
   ) {
-    const user = request.user;
-    if (!user?.userId || !user.organizationId) {
-      throw new UnauthorizedException({
-        code: 'AUTH_REQUIRED',
-        message: 'Sign in to submit this task.',
-      });
-    }
-    if (user.role !== 'WORKER') {
-      throw new ForbiddenException({
-        code: 'WORKER_ROLE_REQUIRED',
-        message: 'A worker account is required.',
-      });
-    }
+    const actor = assertFieldAssignee(request, 'Sign in to submit this task.');
 
-    const result = await this.submissions.submit(user, dto);
+    const result = await this.submissions.submit(actor, dto);
     response.status(result.created ? 201 : 200).json(result.receipt);
   }
 }

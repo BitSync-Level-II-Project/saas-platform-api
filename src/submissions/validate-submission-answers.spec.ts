@@ -25,6 +25,8 @@ const cases: Array<[TemplateFieldType, unknown, unknown]> = [
   [TemplateFieldType.YesNo, false, 'false'],
   [TemplateFieldType.Dropdown, 'Good', 'Unknown'],
   [TemplateFieldType.Barcode, '001234', 1234],
+  [TemplateFieldType.Location, 'Dock A', 1234],
+  [TemplateFieldType.DateTime, '2026-12-20T17:30:00.000Z', 'not-a-date'],
 ];
 
 describe('Submission answer types', () => {
@@ -71,7 +73,26 @@ describe('Submission answer types', () => {
     expect(() => validateSubmissionAnswers([optional], [])).not.toThrow();
   });
 
-  it('rejects unsupported photo answers', () => {
+  it('validates S3 photo object keys and rejects raw filenames or wrong org', () => {
+    const validKey =
+      'orgs/local-demo-org/tasks/22222222-2222-4222-8222-222222222222/11111111-1111-4111-8111-111111111111.jpg';
+
+    expect(() =>
+      validateSubmissionAnswers(
+        [field(TemplateFieldType.Photo)],
+        [{ fieldId: 'answer', value: validKey }],
+        'local-demo-org',
+      ),
+    ).not.toThrow();
+
+    expect(() =>
+      validateSubmissionAnswers(
+        [field(TemplateFieldType.Photo)],
+        [{ fieldId: 'answer', value: validKey }],
+        'other-org',
+      ),
+    ).toThrow(BadRequestException);
+
     expect(() =>
       validateSubmissionAnswers(
         [field(TemplateFieldType.Photo)],

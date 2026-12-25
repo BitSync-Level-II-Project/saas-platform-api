@@ -7,6 +7,8 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 
+import type { FieldAssigneeRole } from './field-assignee.js';
+
 export type AuthenticatedUser = {
   userId: string;
   organizationId: string;
@@ -16,12 +18,14 @@ export type AuthenticatedUser = {
 type TokenPayload = {
   userId: string;
   organizationId: string;
-  role: 'WORKER';
+  role: FieldAssigneeRole;
   name: string;
   exp: number;
 };
 
 const TOKEN_TTL_MS = 24 * 60 * 60 * 1000;
+const DEFAULT_STATIONED_ID = 'receiving-01';
+const DEFAULT_STATIONED_NAME = 'Receiving 01';
 
 function sha256(value: string): Buffer {
   return createHash('sha256').update(value, 'utf8').digest();
@@ -35,6 +39,13 @@ export class DevWorkerAuthService {
     return (
       this.config.get<string>('NODE_ENV') === 'development' &&
       this.config.get<string>('ENABLE_WORKER_DEV_AUTH') === 'true'
+    );
+  }
+
+  private resolveSecret(fallbackSeed: string): string {
+    return (
+      this.config.get<string>('DEV_AUTH_SECRET')?.trim() ||
+      createHash('sha256').update(fallbackSeed, 'utf8').digest('hex')
     );
   }
 
@@ -55,13 +66,32 @@ export class DevWorkerAuthService {
       );
     }
 
-    const secret =
-      this.config.get<string>('DEV_AUTH_SECRET')?.trim() ||
-      createHash('sha256')
-        .update(`${organizationId}:${userId}:${password}`, 'utf8')
-        .digest('hex');
+    const secret = this.resolveSecret(`${organizationId}:${userId}:${password}`);
 
     return { organizationId, userId, name, email, password, secret };
+  }
+
+  private getStationedConfig() {
+    const organizationId = this.config.get<string>('DEV_ORGANIZATION_ID')?.trim();
+    if (!organizationId) {
+      throw new ServiceUnavailableException(
+        'Stationed phone development auth is not configured.',
+      );
+    }
+
+    const userId =
+      this.config.get<string>('DEV_STATIONED_ID')?.trim() ||
+      DEFAULT_STATIONED_ID;
+    const name =
+      this.config.get<string>('DEV_STATIONED_NAME')?.trim() ||
+      DEFAULT_STATIONED_NAME;
+    const pin = this.config.get<string>('DEV_STATIONED_PIN');
+    if (!pin || pin.length !== 6 || /[^0-9]/.test(pin)) {
+      throw new ServiceUnavailableException('Set the six-digit station demo PIN.');
+    }
+    const secret = this.resolveSecret(`${organizationId}:${userId}:${pin}`);
+
+    return { organizationId, userId, name, pin, secret };
   }
 
   private signToken(payload: TokenPayload, secret: string): string {
@@ -72,6 +102,25 @@ export class DevWorkerAuthService {
       .update(encoded)
       .digest('base64url');
     return `${encoded}.${sig}`;
+  }
+
+  private issueAccessToken(params: {
+    userId: string;
+    organizationId: string;
+    role: FieldAssigneeRole;
+    name: string;
+    secret: string;
+  }): string {
+    return this.signToken(
+      {
+        userId: params.userId,
+        organizationId: params.organizationId,
+        role: params.role,
+        name: params.name,
+        exp: Date.now() + TOKEN_TTL_MS,
+      },
+      params.secret,
+    );
   }
 
   login(email: string, password: string) {
@@ -93,15 +142,13 @@ export class DevWorkerAuthService {
       });
     }
 
-    const payload: TokenPayload = {
+    const accessToken = this.issueAccessToken({
       userId: cfg.userId,
       organizationId: cfg.organizationId,
       role: 'WORKER',
       name: cfg.name,
-      exp: Date.now() + TOKEN_TTL_MS,
-    };
-
-    const accessToken = this.signToken(payload, cfg.secret);
+      secret: cfg.secret,
+    });
 
     return {
       accessToken,
@@ -116,15 +163,43 @@ export class DevWorkerAuthService {
     };
   }
 
-  verifyAccessToken(token: string): AuthenticatedUser | null {
+  pairStationed(pin: string) {
     if (!this.isEnabled()) {
-      return null;
+      throw new NotFoundException();
     }
 
-    let cfg: ReturnType<DevWorkerAuthService['getConfig']>;
-    try {
-      cfg = this.getConfig();
-    } catch {
+    const cfg = this.getStationedConfig();
+    const pinMatches = timingSafeEqual(sha256(pin), sha256(cfg.pin));
+
+    if (!pinMatches) {
+      throw new UnauthorizedException({
+        code: 'INVALID_PIN',
+        message: 'Invalid pairing code.',
+      });
+    }
+
+    const accessToken = this.issueAccessToken({
+      userId: cfg.userId,
+      organizationId: cfg.organizationId,
+      role: 'STATIONED_PHONE',
+      name: cfg.name,
+      secret: cfg.secret,
+    });
+
+    return {
+      accessToken,
+      tokenType: 'Bearer' as const,
+      user: {
+        id: cfg.userId,
+        name: cfg.name,
+        role: 'STATIONED_PHONE' as const,
+        organizationId: cfg.organizationId,
+      },
+    };
+  }
+
+  verifyAccessToken(token: string): AuthenticatedUser | null {
+    if (!this.isEnabled()) {
       return null;
     }
 
@@ -133,7 +208,36 @@ export class DevWorkerAuthService {
     const [encoded, providedSig] = parts;
     if (!encoded || !providedSig) return null;
 
-    const expectedSig = createHmac('sha256', cfg.secret)
+    let parsed: Partial<TokenPayload>;
+    try {
+      parsed = JSON.parse(
+        Buffer.from(encoded, 'base64url').toString('utf8'),
+      ) as Partial<TokenPayload>;
+    } catch {
+      return null;
+    }
+
+    if (
+      typeof parsed.userId !== 'string' ||
+      typeof parsed.organizationId !== 'string' ||
+      (parsed.role !== 'WORKER' && parsed.role !== 'STATIONED_PHONE') ||
+      typeof parsed.exp !== 'number' ||
+      parsed.exp <= Date.now()
+    ) {
+      return null;
+    }
+
+    let secret: string;
+    try {
+      secret =
+        parsed.role === 'STATIONED_PHONE'
+          ? this.getStationedConfig().secret
+          : this.getConfig().secret;
+    } catch {
+      return null;
+    }
+
+    const expectedSig = createHmac('sha256', secret)
       .update(encoded)
       .digest('base64url');
 
@@ -143,28 +247,10 @@ export class DevWorkerAuthService {
       return null;
     }
 
-    try {
-      const parsed = JSON.parse(
-        Buffer.from(encoded, 'base64url').toString('utf8'),
-      ) as Partial<TokenPayload>;
-
-      if (
-        typeof parsed.userId !== 'string' ||
-        typeof parsed.organizationId !== 'string' ||
-        parsed.role !== 'WORKER' ||
-        typeof parsed.exp !== 'number' ||
-        parsed.exp <= Date.now()
-      ) {
-        return null;
-      }
-
-      return {
-        userId: parsed.userId,
-        organizationId: parsed.organizationId,
-        role: parsed.role,
-      };
-    } catch {
-      return null;
-    }
+    return {
+      userId: parsed.userId,
+      organizationId: parsed.organizationId,
+      role: parsed.role,
+    };
   }
 }

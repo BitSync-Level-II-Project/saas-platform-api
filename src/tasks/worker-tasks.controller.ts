@@ -1,44 +1,25 @@
-import {
-  Controller,
-  ForbiddenException,
-  Get,
-  Param,
-  Req,
-  UnauthorizedException,
-} from '@nestjs/common';
+import { Controller, Get, Param, Req } from '@nestjs/common';
 import type { Request } from 'express';
 
+import { assertFieldAssignee } from '../auth/field-assignee.js';
 import { TasksService } from './tasks.service.js';
 
 type WorkerRequest = Request & {
   user?: { userId: string; organizationId: string; role: string };
 };
 
-@Controller('worker/tasks')
+@Controller(['worker/tasks', 'stationed/tasks'])
 export class WorkerTasksController {
   constructor(private readonly tasksService: TasksService) {}
 
-  private assertWorker(request: WorkerRequest) {
-    const user = request.user;
-    if (!user?.userId || !user.organizationId) {
-      throw new UnauthorizedException({
-        code: 'AUTH_REQUIRED',
-        message: 'Sign in to view your tasks.',
-      });
-    }
-    if (user.role !== 'WORKER') {
-      throw new ForbiddenException({
-        code: 'WORKER_ROLE_REQUIRED',
-        message: 'A worker account is required.',
-      });
-    }
-    return { organizationId: user.organizationId, userId: user.userId };
-  }
-
   @Get()
   findAll(@Req() request: WorkerRequest) {
-    const worker = this.assertWorker(request);
-    return this.tasksService.findAssignedToWorker(worker);
+    const actor = assertFieldAssignee(request, 'Sign in to view your tasks.');
+    return this.tasksService.findAssignedToAssignee({
+      organizationId: actor.organizationId,
+      assigneeType: actor.assigneeType,
+      assigneeId: actor.userId,
+    });
   }
 
   @Get(':taskId')
@@ -46,7 +27,14 @@ export class WorkerTasksController {
     @Req() request: WorkerRequest,
     @Param('taskId') taskId: string,
   ) {
-    const worker = this.assertWorker(request);
-    return this.tasksService.findOneAssignedToWorker(worker, taskId);
+    const actor = assertFieldAssignee(request, 'Sign in to view your tasks.');
+    return this.tasksService.findOneAssignedToAssignee(
+      {
+        organizationId: actor.organizationId,
+        assigneeType: actor.assigneeType,
+        assigneeId: actor.userId,
+      },
+      taskId,
+    );
   }
 }
