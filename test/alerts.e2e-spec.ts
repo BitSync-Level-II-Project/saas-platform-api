@@ -267,6 +267,103 @@ describe('Local alerts API (PostgreSQL)', () => {
     );
   }, 30000);
 
+  it.each([
+    {
+      action: 'escalate',
+      status: 'ESCALATED',
+      recipientId: managerId,
+      level: 1,
+    },
+    {
+      action: 'resolve',
+      status: 'RESOLVED',
+      recipientId: supervisorId,
+      level: 0,
+    },
+  ] as const)(
+    'rolls back a notification failure during $action and retries once',
+    async ({ action, status, recipientId, level }) => {
+      const api = request(app.getHttpServer());
+      const fieldKey = `retry-${action}`;
+      await api
+        .post(rules)
+        .send({ ...sample, fieldKey })
+        .expect(201);
+      const { body: result } = await api
+        .post(events)
+        .send({ clientEventId: randomUUID(), payload: { [fieldKey]: 85 } })
+        .expect(201);
+      expect(result.alertsCreated).toHaveLength(1);
+
+      const [alertId] = result.alertsCreated;
+      const path = `/api/v1/alerts/${alertId}/${action}`;
+      const send = () => api.post(path).send({ note: 'Retried after failure' });
+      const alertWhere = { organizationId, id: alertId };
+      const actionWhere = {
+        organizationId,
+        alertId,
+        action: action.toUpperCase(),
+      };
+      const type = `ALERT_${status}`;
+      const notificationWhere = { organizationId, alertId, type };
+      const auditWhere = { organizationId, resourceId: alertId, action: type };
+      const notifications = app.get(NotificationsService);
+      const notify = notifications.notify.bind(notifications);
+      let failedNotificationId: string | undefined;
+      const spy = vi
+        .spyOn(notifications, 'notify')
+        .mockImplementationOnce(async (params, tx) => {
+          // Fail after the actual insert and its audit write to test partial delivery.
+          failedNotificationId = (await notify(params, tx))?.id;
+          throw new Error('Injected notification failure after insert');
+        });
+      try {
+        await send().expect(500);
+      } finally {
+        spy.mockRestore();
+      }
+
+      expect(failedNotificationId).toBeDefined();
+      expect(
+        await prisma.alert.findFirstOrThrow({ where: alertWhere }),
+      ).toMatchObject({
+        status: 'NEW',
+        escalationLevel: 0,
+      });
+      expect(await prisma.alertAction.count({ where: actionWhere })).toBe(0);
+      expect(await prisma.auditLog.count({ where: auditWhere })).toBe(0);
+      expect(
+        await prisma.appNotification.count({ where: notificationWhere }),
+      ).toBe(0);
+      expect(
+        await prisma.auditLog.count({
+          where: { organizationId, resourceId: failedNotificationId },
+        }),
+      ).toBe(0);
+
+      const { body: retried } = await send().expect(201);
+      expect(retried).toMatchObject({ status, escalationLevel: level });
+      await send().expect(409);
+      expect(await prisma.alertAction.count({ where: actionWhere })).toBe(1);
+      expect(await prisma.auditLog.count({ where: auditWhere })).toBe(1);
+      const delivered = await prisma.appNotification.findMany({
+        where: notificationWhere,
+        select: { id: true, recipientId: true },
+      });
+      expect(delivered).toEqual([{ id: expect.any(String), recipientId }]);
+      expect(
+        await prisma.auditLog.count({
+          where: {
+            organizationId,
+            action: 'NOTIFICATION_GENERATED',
+            resourceId: delivered[0].id,
+          },
+        }),
+      ).toBe(1);
+    },
+    30000,
+  );
+
   it('rolls back partial effects and serializes concurrent retries', async () => {
     const api = request(app.getHttpServer());
     const rule = await api

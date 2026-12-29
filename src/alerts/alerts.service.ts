@@ -162,7 +162,7 @@ export class AlertsService {
           ? 'ALERT_ESCALATED'
           : 'ALERT_RESOLVED';
 
-    const updated = await this.prisma.$transaction(async (tx) => {
+    return this.prisma.$transaction(async (tx) => {
       const updatedAlert = await tx.alert
         .update({
           where: { id: alert.id, status: alert.status },
@@ -212,42 +212,31 @@ export class AlertsService {
         tx,
       );
 
+      if (action === 'escalate' || action === 'resolve') {
+        const escalated = action === 'escalate';
+        const recipients = await this.notificationsService.recipients(
+          context.organizationId,
+          [escalated ? 'MANAGER' : 'SUPERVISOR'],
+        );
+
+        for (const recipientId of recipients) {
+          const verb = escalated ? 'Escalated' : 'Resolved';
+          await this.notificationsService.notify(
+            {
+              organizationId: context.organizationId,
+              recipientId,
+              type: actionCode,
+              title: `${updatedAlert.title} ${verb.toLowerCase()}`,
+              body: `${verb} by ${context.userName}: ${note?.trim()}`,
+              severity: updatedAlert.severity,
+              alertId: updatedAlert.id,
+            },
+            tx,
+          );
+        }
+      }
+
       return updatedAlert;
     });
-
-    // Send notifications on escalation or resolution
-    if (action === 'escalate') {
-      for (const recipientId of await this.notificationsService.recipients(
-        context.organizationId,
-        ['MANAGER'],
-      )) {
-        await this.notificationsService.notify({
-          organizationId: context.organizationId,
-          recipientId,
-          type: 'ALERT_ESCALATED',
-          title: `${updated.title} escalated`,
-          body: `Escalated by ${context.userName}: ${note?.trim()}`,
-          severity: updated.severity as any,
-          alertId: updated.id,
-        });
-      }
-    } else if (action === 'resolve') {
-      for (const recipientId of await this.notificationsService.recipients(
-        context.organizationId,
-        ['SUPERVISOR'],
-      )) {
-        await this.notificationsService.notify({
-          organizationId: context.organizationId,
-          recipientId,
-          type: 'ALERT_RESOLVED',
-          title: `${updated.title} resolved`,
-          body: `Resolved by ${context.userName}: ${note?.trim()}`,
-          severity: updated.severity as any,
-          alertId: updated.id,
-        });
-      }
-    }
-
-    return updated;
   }
 }

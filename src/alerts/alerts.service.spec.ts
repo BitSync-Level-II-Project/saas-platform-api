@@ -122,6 +122,7 @@ describe('AlertsService State Machine', () => {
         type: 'ALERT_ESCALATED',
         recipientId: 'u-manager',
       }),
+      mockPrisma,
     );
   });
 
@@ -162,6 +163,10 @@ describe('AlertsService State Machine', () => {
     expect(result.status).toBe('RESOLVED');
     expect(mockAudit.log).toHaveBeenCalledWith(
       expect.objectContaining({ action: 'ALERT_RESOLVED' }),
+      mockPrisma,
+    );
+    expect(mockNotifications.notify).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'ALERT_RESOLVED', alertId: 'alt-3' }),
       mockPrisma,
     );
   });
