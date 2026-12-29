@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Param,
   ParseUUIDPipe,
@@ -60,5 +61,13 @@ export class TemplatesController {
     @Body() dto: UpdateTemplateDto,
   ) {
     return this.templatesService.updateDraft(id, dto);
+  }
+
+  @Delete(':id')
+  remove(
+    @Param('id', new ParseUUIDPipe({ version: '4' }))
+    id: string,
+  ) {
+    return this.templatesService.remove(id);
   }
 }
