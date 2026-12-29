@@ -16,7 +16,12 @@ import { CreateSubmissionDto } from './dto/create-submission.dto.js';
 import { SubmissionsService } from './submissions.service.js';
 
 type AuthenticatedRequest = Request & {
-  user?: { userId: string; organizationId: string; role: string };
+  user?: {
+    userId: string;
+    organizationId: string;
+    role: string;
+    ownerManagerId?: string;
+  };
 };
 
 @Controller('submissions')
@@ -26,7 +31,11 @@ export class SubmissionsController {
   private resolveManagerContext(request: AuthenticatedRequest) {
     const user = request.user;
     if (user?.userId && user?.organizationId) {
-      if (user.role !== 'MANAGER' && user.role !== 'SUPERVISOR') {
+      if (
+        user.role !== 'COMPANY_ADMIN' &&
+        user.role !== 'MANAGER' &&
+        user.role !== 'SUPERVISOR'
+      ) {
         throw new ForbiddenException({
           code: 'MANAGER_OR_SUPERVISOR_REQUIRED',
           message: 'Manager or supervisor access is required.',

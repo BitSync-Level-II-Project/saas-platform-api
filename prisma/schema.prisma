@@ -211,3 +211,107 @@ model SubmissionReview {
   @@index([organizationId, reviewedAt])
   @@map("submission_reviews")
 }
+
+// ============================================================================
+// Module 1: Identity, Organization & Access Control (M1)
+// ============================================================================
+
+enum UserRole {
+  COMPANY_ADMIN
+  MANAGER
+  SUPERVISOR
+  WORKER
+}
+
+enum UserStatus {
+  ACTIVE
+  PENDING
+  DEACTIVATED
+}
+
+enum AccountAlertSeverity {
+  HIGH
+  MEDIUM
+  LOW
+}
+
+enum AccountAlertStatus {
+  OPEN
+  RESOLVED
+}
+
+model Organization {
+  id            String   @id @default(uuid()) @db.Uuid
+  name          String
+  workspaceCode String   @unique
+  contactEmail  String
+  phoneNumber   String   @default("")
+  createdAt     DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime @updatedAt @db.Timestamptz(3)
+
+  users        User[]
+  activityLogs AccountActivityLog[]
+  alerts       AccountAlert[]
+
+  @@index([workspaceCode])
+  @@map("organizations")
+}
+
+model User {
+  id             String     @id @default(uuid()) @db.Uuid
+  organizationId String     @db.Uuid
+  name           String
+  email          String
+  passwordHash   String
+  role           UserRole   @default(MANAGER)
+  status         UserStatus @default(PENDING)
+  scope          String     @default("Organization-wide")
+  avatarInitials String     @default("ST")
+  viewConfig     Json       @default("{}") @db.JsonB
+
+  activationToken          String?
+  activationTokenExpiresAt DateTime? @db.Timestamptz(3)
+  resetToken               String?
+  resetTokenExpiresAt      DateTime? @db.Timestamptz(3)
+  lastLoginAt              DateTime? @db.Timestamptz(3)
+  createdAt                DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt                DateTime  @updatedAt @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, email])
+  @@index([organizationId, role])
+  @@index([organizationId, status])
+  @@map("users")
+}
+
+model AccountActivityLog {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @db.Uuid
+  userId         String?  @db.Uuid
+  memberName     String
+  memberRole     String
+  activity       String
+  createdAt      DateTime @default(now()) @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, createdAt])
+  @@map("account_activity_logs")
+}
+
+model AccountAlert {
+  id             String               @id @default(uuid()) @db.Uuid
+  organizationId String               @db.Uuid
+  title          String
+  description    String
+  severity       AccountAlertSeverity @default(MEDIUM)
+  status         AccountAlertStatus   @default(OPEN)
+  createdAt      DateTime             @default(now()) @db.Timestamptz(3)
+  resolvedAt     DateTime?            @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, status])
+  @@map("account_alerts")
+}
