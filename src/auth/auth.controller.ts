@@ -38,6 +38,7 @@ import {
   UpdateProfileDto,
   ViewConfigInputDto,
 } from './dto/auth.dto.js';
+import { StationedPairDto } from './dto/stationed-pair.dto.js';
 
 type RequestWithUser = Request & { user?: AuthenticatedUser };
 
@@ -61,6 +62,12 @@ export class AuthController {
       return this.authService.login(body);
     }
     return this.devWorkerAuthService.login(body.email, body.password);
+  }
+
+  @Post('stationed/pair')
+  @HttpCode(200)
+  pairStationed(@Body() dto: StationedPairDto) {
+    return this.devWorkerAuthService.pairStationed(dto.pin);
   }
 
   @Get('me')

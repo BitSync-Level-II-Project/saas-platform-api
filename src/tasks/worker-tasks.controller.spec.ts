@@ -163,4 +163,58 @@ describe('WorkerTasksController & TasksService worker reads', () => {
       NotFoundException,
     );
   });
+
+  it('scopes list and detail queries to STATIONED_PHONE when paired as receiving-01', async () => {
+    prismaMock.task.findMany.mockResolvedValue([]);
+    prismaMock.task.findFirst.mockResolvedValue({
+      id: TASK_UUID,
+      number: 77,
+      title: 'Receiving dock check',
+      status: 'ASSIGNED',
+      site: 'Main Depot',
+      location: 'Receiving Bay',
+      dueDate: new Date('2026-12-20T00:00:00.000Z'),
+      supervisorId: 'local-demo-manager',
+      instructions: '',
+      templateVersionId: VER_UUID,
+      templateVersion: {
+        id: VER_UUID,
+        version: 1,
+        name: 'Receiving form',
+        fields: [{ id: 'f-photo', type: 'photo', label: 'Parcel', required: true }],
+      },
+    });
+
+    const stationedReq = {
+      user: {
+        userId: 'receiving-01',
+        organizationId: 'local-demo-org',
+        role: 'STATIONED_PHONE',
+      },
+    } as MockReq;
+
+    await controller.findAll(stationedReq);
+    expect(prismaMock.task.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          organizationId: 'local-demo-org',
+          assigneeType: 'STATIONED_PHONE',
+          assigneeId: 'receiving-01',
+        }),
+      }),
+    );
+
+    const detail = await controller.findOne(stationedReq, TASK_UUID);
+    expect(prismaMock.task.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          id: TASK_UUID,
+          organizationId: 'local-demo-org',
+          assigneeType: 'STATIONED_PHONE',
+          assigneeId: 'receiving-01',
+        }),
+      }),
+    );
+    expect(detail.evidencePolicy).toBe('required');
+  });
 });
