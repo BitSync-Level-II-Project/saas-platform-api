@@ -430,4 +430,68 @@ export class TemplatesService {
 
     return this.toPublishedResponse(version);
   }
+
+  async remove(id: string) {
+    const context = this.getDevelopmentContext();
+
+    return this.prisma.$transaction(
+      async (tx) => {
+        await this.lockTemplate(tx, id, context.organizationId);
+
+        const versions = await tx.templateVersion.findMany({
+          where: {
+            templateId: id,
+            organizationId: context.organizationId,
+          },
+          select: { id: true },
+        });
+
+        if (versions.length > 0) {
+          const versionIds = versions.map((version) => version.id);
+          const [taskCount, submissionCount] = await Promise.all([
+            tx.task.count({
+              where: {
+                organizationId: context.organizationId,
+                templateVersionId: { in: versionIds },
+              },
+            }),
+            tx.submission.count({
+              where: {
+                organizationId: context.organizationId,
+                templateVersionId: { in: versionIds },
+              },
+            }),
+          ]);
+
+          if (taskCount > 0 || submissionCount > 0) {
+            throw new ConflictException(
+              'This template has assigned tasks or collected submissions and cannot be deleted.',
+            );
+          }
+
+          await tx.templateVersion.deleteMany({
+            where: {
+              templateId: id,
+              organizationId: context.organizationId,
+            },
+          });
+        }
+
+        await tx.template.delete({
+          where: {
+            id_organizationId: {
+              id,
+              organizationId: context.organizationId,
+            },
+          },
+        });
+
+        return {
+          success: true,
+          message: `Template with ID "${id}" was deleted successfully.`,
+        };
+      },
+      { isolationLevel: 'ReadCommitted' },
+    );
+  }
 }
